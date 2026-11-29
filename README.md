@@ -62,7 +62,6 @@ The next update focuses on improving the overall experience, expanding functiona
 - Faster and smoother loading performance
 - Full settings management
 - Introduction of glass-style UI elements
-- Fixes for login issues
 - In-app message board
 - Official GitHub link support
 - Push notifications
