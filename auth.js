@@ -33,16 +33,38 @@ const TOKEN_KEY = 'github_access_token';
 
 // ---------- Token tárolás (titkosított, a telefon kulcstartójában) ----------
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Elérhetőség: az első feloldás után a háttérből is olvasható (nem csak feloldott telefonnál).
+const STORE_OPTS = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
+
+// Visszaad: a token (string), vagy null, ha TÉNYLEG nincs mentett token.
+// Ha a tár olvasása hibázik (pl. zárolt telefon, Keystore-hiba), újrapróbálja,
+// és ha továbbra sem megy, hibát dob – ilyenkor az app NEM léptet ki.
 export async function getStoredToken() {
-  try {
-    return await SecureStore.getItemAsync(TOKEN_KEY);
-  } catch {
-    return null;
+  let lastErr = null;
+  for (let i = 0; i < 4; i++) {
+    try {
+      const t = await SecureStore.getItemAsync(TOKEN_KEY, STORE_OPTS);
+      if (t) return t;
+      // régi (alapértelmezett hozzáférésű) bejegyzés? próbáljuk meg opciók nélkül
+      const legacy = await SecureStore.getItemAsync(TOKEN_KEY);
+      if (legacy) {
+        // átmentés az új hozzáférési szintre, hibát nem dobunk
+        SecureStore.setItemAsync(TOKEN_KEY, legacy, STORE_OPTS).catch(() => {});
+        return legacy;
+      }
+      return null;
+    } catch (e) {
+      lastErr = e;
+      await sleep(400 * (i + 1));
+    }
   }
+  throw lastErr || new Error('secure_store_unavailable');
 }
 
 async function saveToken(token) {
-  await SecureStore.setItemAsync(TOKEN_KEY, token);
+  await SecureStore.setItemAsync(TOKEN_KEY, token, STORE_OPTS);
 }
 
 export async function signOut() {

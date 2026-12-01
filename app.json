@@ -2,7 +2,8 @@
   "expo": {
     "name": "OctoGit",
     "slug": "GitHubApp",
-    "version": "0.0.0",
+    "version": "0.4.0",
+    "runtimeVersion": "1",
     "scheme": "octogit",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -18,7 +19,17 @@
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      }
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "data": [
+            { "scheme": "https", "host": "github.com" },
+            { "scheme": "https", "host": "www.github.com" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -27,6 +38,9 @@
       "expo-secure-store",
       "expo-web-browser"
     ],
+    "updates": {
+      "url": "https://u.expo.dev/9c539a2a-0604-465b-a4fc-f6d5eedabd05"
+    },
     "extra": {
       "eas": {
         "projectId": "9c539a2a-0604-465b-a4fc-f6d5eedabd05"
