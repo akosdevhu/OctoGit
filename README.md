@@ -45,8 +45,7 @@ Combining a refined interface with repository management, editing capabilities, 
 | **OLED-Friendly Interface** | A clean dark interface enhanced with glass-style UI elements for readability and comfortable mobile use. |
 | **Repository Management** | Browse repositories, explore file structures, and access your GitHub content. |
 | **Explore** | Discover trending repositories and keep up with updates from followed projects. |
-| **Deep Linking** | Open official GitHub links directly in the app and stay informed with push and updater notifications. |
-| **In-App Message Board** | Communicate, share feedback, and stay connected with the community directly inside the app. |
+| **Deep Linking** | Open official GitHub links directly in the app and stay informed with updater notifications.|
 | **OTA Updates** | Receive seamless Over-The-Air updates for quick fixes and minor improvements without full reinstalls. |
 
 ## Design Philosophy
