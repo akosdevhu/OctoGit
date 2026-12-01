@@ -543,7 +543,7 @@ const tr = (s) => {
   return s;
 };
 
-const OCTOGIT_LOGO = require('./assets/octogit.png');
+const OCTOGIT_LOGO = require('./assets/icon.png');
 
 const REPOS = [
   { id: 'r1', owner: 'octogit-demo', name: 'demo-wallet', desc: 'A demo project', lang: 'JavaScript', stars: 3, forks: 0, updated: '12 perce', isPrivate: false, scope: ['mine'] },
