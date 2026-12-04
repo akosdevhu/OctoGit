@@ -1,5 +1,15 @@
 [
   {
+    "id": "1796405520715",
+    "title": "Update v0.5 Roadmap",
+    "body": "Top priorities:\n- Split up app.js to improve speed and clarity\n- New design kits (OctoGit style, Liquid Glass, Material You, and clean monochrome)\n- Push notifications\n- “Send to Orion Store” button (raw image links, link to the latest version, etc.)\n- Deliberately improve animation performance\n- Resolve issues to ensure deep links work reliably\n\nSome features may arrive in an OTA update rather than in the major v0.5 update.",
+    "date": "2026-12-04T17:32:00.715Z",
+    "rx": {
+      "commit": "8026a5ad04c10901295f99730706572ad2ed8366",
+      "comment": 213415926
+    }
+  },
+  {
     "id": "1796149343197",
     "title": "Hey Everyone!",
     "body": "Thank you for using OctoGit. This is the Monaco update, the first non-beta version of the app. I've already noticed some bugs, which I'll fix with the brand new OTA update as soon as possible. Thank you for being here.\n\nakosdevhu",
