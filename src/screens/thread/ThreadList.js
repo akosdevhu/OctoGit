@@ -1,0 +1,128 @@
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { View, Text, ScrollView, Modal, ActivityIndicator } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Btn } from '../../components/ui/Btn';
+import { AText } from '../../i18n/hooks';
+import { tr } from '../../i18n/index';
+import { ThreadScreen } from './ThreadScreen';
+import { ghGet } from '../../services/githubApi';
+import { sharedStyles } from '../../styles/shared';
+import { C } from '../../theme/colors';
+import { ic } from '../../theme/icons';
+import { errText } from '../../utils/errors';
+import { agoStr } from '../../utils/format';
+
+export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
+  const isPr = kind === 'pr';
+  const [state, setState] = useState('open');
+  const [items, setItems] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const [open, setOpen] = useState(null);
+  const seq = useRef(0);
+
+  const load = useCallback(
+    async (st, p) => {
+      const id = ++seq.current;
+      setLoading(true);
+      setErr('');
+      try {
+        const q = encodeURIComponent(`repo:${owner}/${name} is:${isPr ? 'pr' : 'issue'} is:${st}`);
+        const d = await ghGet(`/search/issues?q=${q}&sort=created&order=desc&per_page=30&page=${p}`, token);
+        if (id !== seq.current) return;
+        setTotal(d.total_count || 0);
+        setItems((prev) => (p === 1 ? d.items || [] : prev.concat(d.items || [])));
+        setPage(p);
+      } catch (e) {
+        if (id === seq.current) setErr(errText(e));
+      } finally {
+        if (id === seq.current) setLoading(false);
+      }
+    },
+    [owner, name, token, isPr]
+  );
+
+  useEffect(() => {
+    load(state, 1);
+  }, [state, load]);
+
+  return (
+    <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <View style={sharedStyles.repoWrap}>
+        <View style={sharedStyles.repoHead}>
+          <Btn style={sharedStyles.roundBtn} onPress={onClose}>
+            <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
+          </Btn>
+          <View style={{ flex: 1 }}>
+            <Text style={sharedStyles.repoOver} numberOfLines={1}>{`${owner}/${name}`}</Text>
+            <Text style={sharedStyles.repoTitle} numberOfLines={1}>{isPr ? 'Pull requests' : 'Issues'}</Text>
+          </View>
+          {!!token && (
+            <Btn style={sharedStyles.roundBtn} onPress={onNew}>
+              <Ionicons name="add" size={22} color={ic('add')} />
+            </Btn>
+          )}
+        </View>
+        <ScrollView contentContainerStyle={sharedStyles.repoBody} showsVerticalScrollIndicator={false}>
+          <View style={sharedStyles.segRow}>
+            <Btn style={[sharedStyles.seg, state === 'open' && sharedStyles.segOn]} onPress={() => setState('open')}>
+              <Text style={sharedStyles.segText}>{tr('Nyitott')}</Text>
+            </Btn>
+            <Btn style={[sharedStyles.seg, state === 'closed' && sharedStyles.segOn]} onPress={() => setState('closed')}>
+              <Text style={sharedStyles.segText}>{tr(isPr ? 'Lezárt / egyesített' : 'Lezárt')}</Text>
+            </Btn>
+          </View>
+          {!!err && <Text style={sharedStyles.errorBanner}>{tr(err)}</Text>}
+          {items.map((it) => {
+            const merged = !!(it.pull_request && it.pull_request.merged_at);
+            const s = isPr
+              ? merged
+                ? { icon: 'git-merge-outline', color: '#b388ff' }
+                : it.state === 'closed'
+                ? { icon: 'git-pull-request-outline', color: '#ff6b6b' }
+                : { icon: 'git-pull-request-outline', color: it.draft ? '#8a8a8a' : '#4ade80' }
+              : it.state === 'closed'
+              ? { icon: 'checkmark-circle-outline', color: '#b388ff' }
+              : { icon: 'alert-circle-outline', color: '#4ade80' };
+            return (
+              <Btn key={it.id} style={sharedStyles.card} onPress={() => setOpen(it.number)}>
+                <View style={sharedStyles.cardIcon}>
+                  <Ionicons name={s.icon} size={18} color={s.color} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <AText style={sharedStyles.cardTitle} numberOfLines={2}>{it.title}</AText>
+                  <View style={sharedStyles.metaRow}>
+                    <Text style={sharedStyles.metaText}>{`#${it.number}  ·  ${(it.user && it.user.login) || 'ghost'}  ·  ${tr(agoStr(it.created_at))}`}</Text>
+                    {it.comments > 0 && (
+                      <View style={sharedStyles.metaItem}>
+                        <Ionicons name="chatbubble-outline" size={12} color={C.muted} />
+                        <Text style={sharedStyles.metaText}>{it.comments}</Text>
+                      </View>
+                    )}
+                  </View>
+                </View>
+              </Btn>
+            );
+          })}
+          {loading && <ActivityIndicator color={C.muted} style={{ marginVertical: 24 }} />}
+          {!loading && !err && items.length === 0 && <Text style={sharedStyles.repoNote}>{tr('Nincs itt semmi.')}</Text>}
+          {!loading && items.length < total && (
+            <Btn style={sharedStyles.primaryBtn} onPress={() => load(state, page + 1)}>
+              <Text style={sharedStyles.primaryBtnText}>{tr('Továbbiak betöltése')}</Text>
+            </Btn>
+          )}
+        </ScrollView>
+        {!!open && (
+          <ThreadScreen
+            target={{ owner, name, number: open }}
+            token={token}
+            onClose={() => setOpen(null)}
+            onChanged={() => load(state, 1)}
+          />
+        )}
+      </View>
+    </Modal>
+  );
+}

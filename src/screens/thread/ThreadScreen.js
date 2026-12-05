@@ -1,0 +1,796 @@
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, Modal, ActivityIndicator } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { appAlert } from '../../components/AppAlert';
+import { ListSheet } from '../../components/ListSheet';
+import { PullScroll } from '../../components/PullScroll';
+import { Btn } from '../../components/ui/Btn';
+import { MONO } from '../../config/constants';
+import { AText } from '../../i18n/hooks';
+import { CUR_LANG, T2, tr } from '../../i18n/index';
+import { useGhLinks } from '../../navigation/ghLinks';
+import { ThreadEditor } from './ThreadEditor';
+import { CommentCard, EventRow, PatchView, UserDot } from './ThreadParts';
+import { MergeSheet, MetaSheet } from './ThreadSheets';
+import { threadState, useMe } from './shared';
+import { ghGet, ghGetAll, ghSend } from '../../services/githubApi';
+import { ghDelete } from '../../services/githubWrite';
+import { sharedStyles } from '../../styles/shared';
+import { C, SQ } from '../../theme/colors';
+import { ic } from '../../theme/icons';
+import { errText, withDetail } from '../../utils/errors';
+import { agoStr } from '../../utils/format';
+import { openExternal } from '../../utils/links';
+import { apiToHtml, encPath } from '../../utils/path';
+
+export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) {
+  const me = useMe();
+  const { owner, name } = target;
+  const base = `/repos/${owner}/${name}`;
+  const [number, setNumber] = useState(target.number || null);
+  const [latestId, setLatestId] = useState(null);
+  const [issue, setIssue] = useState(null);
+  const [pr, setPr] = useState(null);
+  const [events, setEvents] = useState([]);
+  const [repoInfo, setRepoInfo] = useState(null);
+  const [checks, setChecks] = useState(null);
+  const [files, setFiles] = useState(null);
+  const [tab, setTab] = useState('conv');
+  const [openF, setOpenF] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [actErr, setActErr] = useState('');
+  const [editor, setEditor] = useState(null);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [metaOpen, setMetaOpen] = useState(false);
+  const [sheet, setSheet] = useState(null);
+  const [child, setChild] = useState(null);
+  const gh = useGhLinks();
+  const [busy, setBusy] = useState('');
+  const scrollRef = useRef(null);
+  const posRef = useRef({});
+  const seq = useRef(0);
+  const alive = useRef(true);
+  const didScroll = useRef(false);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (number || !target.notif) return undefined;
+    const n = target.notif;
+    const quick = String(n.url || '').match(/\/(?:issues|pulls?)\/(\d+)(?:[/?#]|$)/);
+    let off = false;
+    (async () => {
+      try {
+        const th = await ghGet(`/notifications/threads/${encodeURIComponent(n.id)}`, token);
+        if (off) return;
+        const s = th.subject || {};
+        const m = String(s.url || '').match(/\/(?:issues|pulls)\/(\d+)$/);
+        if (m && (s.type === 'Issue' || s.type === 'PullRequest')) {
+          const lc = String(s.latest_comment_url || '').match(/\/comments\/(\d+)$/);
+          setLatestId(lc ? Number(lc[1]) : null);
+          setNumber(Number(m[1]));
+          return;
+        }
+        const rel = String(s.url || '').match(/\/releases\/(\d+)$/);
+        onFallback && onFallback({ relId: rel ? Number(rel[1]) : null, url: apiToHtml(s.url, th.repository && th.repository.html_url) });
+      } catch (e) {
+        if (off) return;
+        if (quick) setNumber(Number(quick[1]));
+        else onFallback && onFallback({ url: null });
+      }
+    })();
+    return () => {
+      off = true;
+    };
+  }, [number, target.notif, token]);
+
+  useEffect(() => {
+    ghGet(base, token)
+      .then((d) => alive.current && setRepoInfo(d))
+      .catch(() => {});
+  }, [base, token]);
+
+  const loadChecks = useCallback(
+    (sha, id) => {
+      Promise.all([
+        ghGet(`${base}/commits/${sha}/check-runs?per_page=100`, token).catch(() => null),
+        ghGet(`${base}/commits/${sha}/status`, token).catch(() => null),
+      ]).then(([cr, st]) => {
+        if (!alive.current || id !== seq.current) return;
+        let ok = 0;
+        let bad = 0;
+        let wait = 0;
+        ((cr && cr.check_runs) || []).forEach((r) => {
+          if (r.status !== 'completed') wait++;
+          else if (['success', 'neutral', 'skipped'].includes(r.conclusion)) ok++;
+          else bad++;
+        });
+        ((st && st.statuses) || []).forEach((s) => {
+          if (s.state === 'success') ok++;
+          else if (s.state === 'pending') wait++;
+          else bad++;
+        });
+        setChecks(ok + bad + wait ? { ok, bad, wait } : null);
+      });
+    },
+    [base, token]
+  );
+
+  const load = useCallback(
+    async (silent) => {
+      if (!number) return;
+      const id = ++seq.current;
+      if (!silent) setLoading(true);
+      setError('');
+      try {
+        const iss = await ghGet(`${base}/issues/${number}`, token);
+        if (id !== seq.current || !alive.current) return;
+        setIssue(iss);
+        const isPr = !!iss.pull_request;
+        const tlP = ghGetAll(`${base}/issues/${number}/timeline`, token, 5).catch(() =>
+          ghGetAll(`${base}/issues/${number}/comments`, token, 5).then((l) => l.map((c) => ({ ...c, event: 'commented' })))
+        );
+        const [tl, p] = await Promise.all([
+          tlP,
+          isPr ? ghGet(`${base}/pulls/${number}`, token).catch(() => null) : Promise.resolve(null),
+        ]);
+        if (id !== seq.current || !alive.current) return;
+        setEvents(tl);
+        setPr(p);
+        if (p && p.state === 'open' && p.mergeable === null) {
+          setTimeout(() => {
+            if (!alive.current || id !== seq.current) return;
+            ghGet(`${base}/pulls/${number}`, token)
+              .then((q) => alive.current && setPr(q))
+              .catch(() => {});
+          }, 2500);
+        }
+        if (p && p.head && p.head.sha) loadChecks(p.head.sha, id);
+        else setChecks(null);
+      } catch (e) {
+        if (id === seq.current && alive.current) setError(errText(e));
+      } finally {
+        if (id === seq.current && alive.current) setLoading(false);
+      }
+    },
+    [number, base, token, loadChecks]
+  );
+
+  useEffect(() => {
+    load(false);
+  }, [load]);
+
+  useEffect(() => {
+    if (tab !== 'files' || files || !number) return;
+    ghGetAll(`${base}/pulls/${number}/files`, token, 3)
+      .then((l) => alive.current && setFiles(l))
+      .catch(() => alive.current && setFiles('err'));
+  }, [tab, files, number, base, token]);
+
+  useEffect(() => {
+    if (didScroll.current || loading || !issue || !target.notif) return;
+    didScroll.current = true;
+    setTimeout(() => {
+      const sc = scrollRef.current;
+      if (!sc) return;
+      const y = latestId ? posRef.current[`c${latestId}`] : null;
+      if (y != null) sc.scrollTo({ y: Math.max(0, (posRef.current.top || 0) + (posRef.current.tl || 0) + y - 10), animated: false });
+      else sc.scrollToEnd({ animated: false });
+    }, 400);
+  }, [loading, issue, target.notif, latestId]);
+
+  const ctx = useMemo(
+    () => ({
+      owner,
+      name,
+      token,
+      dir: '',
+      onLink: (href) => {
+        const h = String(href || '').trim();
+        const m = h.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:issues|pull)\/(\d+)/i);
+        if (m) setChild({ owner: m[1], name: m[2], number: Number(m[3]) });
+        else if (h && !h.startsWith('#')) gh.open(h).catch(() => {});
+      },
+    }),
+    [owner, name, token, gh.open]
+  );
+
+  const reviews = useMemo(() => {
+    const by = {};
+    events.forEach((e) => {
+      if (e.event === 'reviewed' && e.user) {
+        const s = String(e.state || '').toLowerCase();
+        if (s === 'approved' || s === 'changes_requested') by[e.user.login] = s;
+        else if (s === 'dismissed') delete by[e.user.login];
+      }
+    });
+    const v = Object.keys(by).map((k) => by[k]);
+    return { approved: v.filter((x) => x === 'approved').length, changes: v.filter((x) => x === 'changes_requested').length };
+  }, [events]);
+
+  const isPr = !!(issue && issue.pull_request);
+  const canPush = !!(repoInfo && repoInfo.permissions && repoInfo.permissions.push);
+  const mine = !!(issue && me && issue.user && issue.user.login === me);
+  const canToggle = !!issue && (canPush || mine);
+  const st = issue ? threadState(issue, pr) : null;
+  const issueAuthor = issue && issue.user ? issue.user.login : '';
+  const changed = () => {
+    load(true);
+    onChanged && onChanged();
+  };
+
+  const quoteOf = (b) => {
+    const t = String(b || '').trim();
+    return t ? `${t.split('\n').map((l) => `> ${l}`).join('\n')}\n\n` : '';
+  };
+  const later = (fn) => {
+    setSheet(null);
+    setTimeout(fn, 350);
+  };
+  const confirmDelete = (c) => {
+    appAlert(tr('Törlöd a hozzászólást?'), tr('Ez nem vonható vissza.'), [
+      { text: tr('Mégse'), style: 'cancel' },
+      {
+        text: tr('Törlés'),
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await ghDelete(c.url, token);
+            changed();
+          } catch (e) {
+            setActErr(withDetail(e));
+          }
+        },
+      },
+    ]);
+  };
+  const openMenu = (c) => {
+    const own = !!(c.user && me && c.user.login === me);
+    const items = [{ id: 'q', title: 'Idézés', onPress: () => later(() => setEditor({ mode: 'comment', initial: quoteOf(c.body) })) }];
+    if (c.kind === 'body' && (own || canPush)) {
+      items.push({ id: 'e', title: 'Szerkesztés', onPress: () => later(() => setEditor({ mode: 'edit-issue' })) });
+    } else if ((c.kind === 'comment' || c.kind === 'review-comment') && (own || canPush)) {
+      items.push({ id: 'e', title: 'Szerkesztés', onPress: () => later(() => setEditor({ mode: 'edit', target: c })) });
+      items.push({ id: 'd', title: 'Törlés', onPress: () => later(() => confirmDelete(c)) });
+    }
+    setSheet({ title: 'Hozzászólás', loading: false, items });
+  };
+
+  const updateBranch = async () => {
+    if (busy || !pr) return;
+    setBusy('update');
+    setActErr('');
+    try {
+      await ghSend('PUT', `${base}/pulls/${number}/update-branch`, token, { expected_head_sha: pr.head.sha });
+      setTimeout(() => alive.current && changed(), 2000);
+    } catch (e) {
+      setActErr(withDetail(e));
+    }
+    setBusy('');
+  };
+  const deleteBranch = () => {
+    if (!pr) return;
+    appAlert(tr('Törlöd az ágat?'), pr.head.ref, [
+      { text: tr('Mégse'), style: 'cancel' },
+      {
+        text: tr('Törlés'),
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await ghDelete(`${base}/git/refs/heads/${encPath(pr.head.ref)}`, token);
+            changed();
+          } catch (e) {
+            setActErr(withDetail(e));
+          }
+        },
+      },
+    ]);
+  };
+
+  const L = (hu, en) => (CUR_LANG === 'en' ? en : hu);
+  const B = (s) => <Text style={styles.evBold}>{s}</Text>;
+  const eventView = (ev) => {
+    const A = B((ev.actor && ev.actor.login) || 'ghost');
+    switch (ev.event) {
+      case 'labeled':
+        return { icon: 'pricetag-outline', color: '#4ade80', node: L(<>{A} címkét adott hozzá: {B(ev.label && ev.label.name)}</>, <>{A} added the {B(ev.label && ev.label.name)} label</>) };
+      case 'unlabeled':
+        return { icon: 'pricetag-outline', color: C.muted, node: L(<>{A} eltávolította a címkét: {B(ev.label && ev.label.name)}</>, <>{A} removed the {B(ev.label && ev.label.name)} label</>) };
+      case 'assigned': {
+        const a = ev.assignee && ev.assignee.login;
+        const self = a && ev.actor && a === ev.actor.login;
+        return { icon: 'person-add-outline', color: '#4ade80', node: self ? L(<>{A} magához rendelte</>, <>{A} self-assigned this</>) : L(<>{A} hozzárendelte: {B(a)}</>, <>{A} assigned {B(a)}</>) };
+      }
+      case 'unassigned':
+        return { icon: 'person-remove-outline', color: C.muted, node: L(<>{A} levette a hozzárendelést: {B(ev.assignee && ev.assignee.login)}</>, <>{A} unassigned {B(ev.assignee && ev.assignee.login)}</>) };
+      case 'closed':
+        return { icon: 'checkmark-circle-outline', color: isPr ? '#ff6b6b' : '#b388ff', node: L(<>{A} lezárta</>, <>{A} closed this</>) };
+      case 'reopened':
+        return { icon: 'refresh-outline', color: '#4ade80', node: L(<>{A} újranyitotta</>, <>{A} reopened this</>) };
+      case 'merged':
+        return { icon: 'git-merge-outline', color: '#b388ff', node: L(<>{A} egyesítette a pull requestet</>, <>{A} merged this pull request</>) };
+      case 'renamed':
+        return { icon: 'create-outline', color: C.muted, node: L(<>{A} átnevezte: „{ev.rename && ev.rename.from}” → „{B(ev.rename && ev.rename.to)}”</>, <>{A} renamed this from “{ev.rename && ev.rename.from}” to “{B(ev.rename && ev.rename.to)}”</>) };
+      case 'review_requested': {
+        const r = (ev.requested_reviewer && ev.requested_reviewer.login) || (ev.requested_team && ev.requested_team.name);
+        return { icon: 'eye-outline', color: '#b388ff', node: L(<>{A} review-t kért: {B(r)}</>, <>{A} requested a review from {B(r)}</>) };
+      }
+      case 'review_request_removed': {
+        const r = (ev.requested_reviewer && ev.requested_reviewer.login) || (ev.requested_team && ev.requested_team.name);
+        return { icon: 'eye-off-outline', color: C.muted, node: L(<>{A} visszavonta a review kérést: {B(r)}</>, <>{A} removed the review request for {B(r)}</>) };
+      }
+      case 'ready_for_review':
+        return { icon: 'git-pull-request-outline', color: '#4ade80', node: L(<>{A} véglegesítette (kész a review-ra)</>, <>{A} marked this as ready for review</>) };
+      case 'convert_to_draft':
+        return { icon: 'git-pull-request-outline', color: C.muted, node: L(<>{A} piszkozattá alakította</>, <>{A} marked this as a draft</>) };
+      case 'head_ref_force_pushed':
+        return { icon: 'git-branch-outline', color: '#ffb74d', node: L(<>{A} force-pusholt az ágra</>, <>{A} force-pushed the branch</>) };
+      case 'head_ref_deleted':
+        return { icon: 'trash-outline', color: C.muted, node: L(<>{A} törölte az ágat</>, <>{A} deleted the branch</>) };
+      case 'head_ref_restored':
+        return { icon: 'git-branch-outline', color: '#4ade80', node: L(<>{A} visszaállította az ágat</>, <>{A} restored the branch</>) };
+      case 'milestoned':
+        return { icon: 'flag-outline', color: '#4da3ff', node: L(<>{A} mérföldkőhöz adta: {B(ev.milestone && ev.milestone.title)}</>, <>{A} added this to the {B(ev.milestone && ev.milestone.title)} milestone</>) };
+      case 'demilestoned':
+        return { icon: 'flag-outline', color: C.muted, node: L(<>{A} levette a mérföldkőről: {B(ev.milestone && ev.milestone.title)}</>, <>{A} removed this from the {B(ev.milestone && ev.milestone.title)} milestone</>) };
+      case 'locked':
+        return { icon: 'lock-closed-outline', color: '#ffb74d', node: L(<>{A} zárolta a beszélgetést</>, <>{A} locked the conversation</>) };
+      case 'unlocked':
+        return { icon: 'lock-open-outline', color: C.muted, node: L(<>{A} feloldotta a beszélgetést</>, <>{A} unlocked the conversation</>) };
+      case 'cross-referenced': {
+        const si = ev.source && ev.source.issue;
+        if (!si) return null;
+        const full = (si.repository && si.repository.full_name) || `${owner}/${name}`;
+        const [ro, rn] = full.split('/');
+        return {
+          icon: 'link-outline',
+          color: C.muted,
+          node: L(<>{A} hivatkozott erre: {B(`#${si.number}`)} {si.title}</>, <>{A} referenced this from {B(`#${si.number}`)} {si.title}</>),
+          onPress: () => setChild({ owner: ro, name: rn, number: si.number }),
+        };
+      }
+      default:
+        return null;
+    }
+  };
+
+  const renderEvent = (ev, i) => {
+    const key = `${ev.event}-${ev.id || ev.node_id || ev.sha || i}`;
+    if (ev.event === 'commented') {
+      const c = { ...ev, assoc: ev.author_association, kind: 'comment', url: `${base}/issues/comments/${ev.id}` };
+      return (
+        <CommentCard
+          key={key}
+          c={c}
+          issueAuthor={issueAuthor}
+          ctx={ctx}
+          token={token}
+          reactBase={`${base}/issues/comments/${ev.id}`}
+          onMenu={openMenu}
+          tint={latestId === ev.id ? '#4da3ff' : undefined}
+          onLayout={(e) => {
+            posRef.current[`c${ev.id}`] = e.nativeEvent.layout.y;
+          }}
+        />
+      );
+    }
+    if (ev.event === 'reviewed') {
+      const s = String(ev.state || '').toLowerCase();
+      const map = {
+        approved: { icon: 'checkmark-circle-outline', color: '#4ade80', hu: 'jóváhagyta', en: 'approved these changes' },
+        changes_requested: { icon: 'close-circle-outline', color: '#ff6b6b', hu: 'változtatást kért', en: 'requested changes' },
+        dismissed: { icon: 'remove-circle-outline', color: C.muted, hu: 'review elvetve', en: 'review dismissed' },
+        commented: { icon: 'chatbubble-outline', color: C.muted, hu: 'review-t írt', en: 'reviewed' },
+      };
+      const m = map[s] || map.commented;
+      const who = (ev.user && ev.user.login) || 'ghost';
+      if (!ev.body || !ev.body.trim()) {
+        return (
+          <EventRow key={key} icon={m.icon} color={m.color} time={agoStr(ev.submitted_at)}>
+            {B(who)} {L(m.hu, m.en)}
+          </EventRow>
+        );
+      }
+      const c = { ...ev, created_at: ev.submitted_at, assoc: ev.author_association, kind: 'review' };
+      return (
+        <CommentCard key={key} c={c} issueAuthor={issueAuthor} ctx={ctx} token={token} onMenu={openMenu} headline={L(m.hu, m.en)} tint={m.color === C.muted ? undefined : m.color} />
+      );
+    }
+    if (ev.event === 'line-commented') {
+      return (
+        <View key={key}>
+          {(ev.comments || []).map((cm, k) => {
+            const c = {
+              ...cm,
+              assoc: cm.author_association,
+              kind: 'review-comment',
+              path: k === 0 ? cm.path : null,
+              hunk: k === 0 ? cm.diff_hunk : null,
+              url: `${base}/pulls/comments/${cm.id}`,
+            };
+            return (
+              <CommentCard
+                key={`rc${cm.id}`}
+                c={c}
+                issueAuthor={issueAuthor}
+                ctx={ctx}
+                token={token}
+                reactBase={`${base}/pulls/comments/${cm.id}`}
+                onMenu={openMenu}
+                tint={latestId === cm.id ? '#4da3ff' : undefined}
+                onLayout={(e) => {
+                  posRef.current[`c${cm.id}`] = e.nativeEvent.layout.y;
+                }}
+              />
+            );
+          })}
+        </View>
+      );
+    }
+    if (ev.event === 'committed') {
+      const first = String(ev.message || '').split('\n')[0];
+      const sha = String(ev.sha || '');
+      return (
+        <EventRow
+          key={key}
+          icon="git-commit-outline"
+          color={C.muted}
+          time={agoStr(ev.author && ev.author.date)}
+          onPress={() => openExternal(ev.html_url || `https://github.com/${owner}/${name}/commit/${sha}`)}
+        >
+          {B(sha.slice(0, 7))} {first}
+        </EventRow>
+      );
+    }
+    const v = eventView(ev);
+    if (!v) return null;
+    return (
+      <EventRow key={key} icon={v.icon} color={v.color} time={agoStr(ev.created_at)} onPress={v.onPress}>
+        {v.node}
+      </EventRow>
+    );
+  };
+
+  const ms = pr && pr.mergeable_state;
+  const mergeMsg =
+    ms === 'clean' || ms === 'has_hooks'
+      ? 'Készen áll az egyesítésre.'
+      : ms === 'unstable'
+      ? 'Nem minden ellenőrzés sikeres, de egyesíthető.'
+      : ms === 'blocked'
+      ? 'Az egyesítést blokkolja valami (review vagy kötelező ellenőrzés).'
+      : ms === 'behind'
+      ? 'Az ág le van maradva a cél ágtól.'
+      : ms === 'dirty'
+      ? 'Merge-ütközés van, ezt a GitHubon kell feloldani.'
+      : ms === 'draft' || (pr && pr.draft)
+      ? 'Ez egy piszkozat, a GitHubon tedd véglegessé.'
+      : 'Az állapot ellenőrzése folyamatban…';
+  const canMerge = !!pr && ms !== 'dirty' && ms !== 'draft' && !pr.draft;
+  const sameRepoHead = !!(pr && pr.head && pr.head.repo && pr.head.repo.full_name === `${owner}/${name}`);
+  const canDelBranch =
+    !!pr && canPush && sameRepoHead && issue.state === 'closed' && pr.head.ref !== (repoInfo && repoInfo.default_branch) && !events.some((e) => e.event === 'head_ref_deleted');
+
+  const headTitle = issue ? `${isPr ? 'Pull request' : 'Issue'} #${number}` : number ? `#${number}` : (target.notif && target.notif.title) || 'Értesítés';
+
+  return (
+    <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <View style={sharedStyles.repoWrap}>
+        <View style={sharedStyles.repoHead}>
+          <Btn style={sharedStyles.roundBtn} onPress={onClose}>
+            <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
+          </Btn>
+          <View style={{ flex: 1 }}>
+            <Text style={sharedStyles.repoOver} numberOfLines={1}>{`${owner}/${name}`}</Text>
+            <Text style={sharedStyles.repoTitle} numberOfLines={1}>{tr(headTitle)}</Text>
+          </View>
+          {!!issue && (mine || canPush) && (
+            <Btn style={sharedStyles.roundBtn} onPress={() => setEditor({ mode: 'edit-issue' })}>
+              <Ionicons name="create-outline" size={19} color={ic('create-outline')} />
+            </Btn>
+          )}
+          {!!issue && (
+            <Btn style={sharedStyles.roundBtn} onPress={() => openExternal(issue.html_url)}>
+              <Ionicons name="open-outline" size={19} color={ic('open-outline')} />
+            </Btn>
+          )}
+        </View>
+
+        <PullScroll
+          ref={scrollRef}
+          contentContainerStyle={sharedStyles.repoBody}
+          showsVerticalScrollIndicator={false}
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            Promise.resolve(load(true)).then(() => alive.current && setRefreshing(false));
+          }}
+        >
+          {(loading || (!number && !error)) && !issue && <ActivityIndicator color={C.muted} style={{ marginVertical: 24 }} />}
+          {!!error && (
+            <View style={{ alignItems: 'center', paddingVertical: 20 }}>
+              <Text style={sharedStyles.errorBanner}>{tr(error)}</Text>
+              <Btn style={sharedStyles.primaryBtn} onPress={() => openExternal(`https://github.com/${owner}/${name}/issues/${number}`)}>
+                <Text style={sharedStyles.primaryBtnText}>{tr('Megnyitás GitHubon')}</Text>
+              </Btn>
+            </View>
+          )}
+          {!!actErr && <Text style={sharedStyles.errorBanner}>{tr(actErr)}</Text>}
+
+          {!!issue && !error && (
+            <View
+              onLayout={(e) => {
+                posRef.current.top = e.nativeEvent.layout.y;
+              }}
+            >
+              <AText style={styles.thTitle}>{issue.title}</AText>
+              <View style={styles.thSubRow}>
+                <View style={[styles.thBadge, { backgroundColor: st.color }]}>
+                  <Ionicons name={st.icon} size={14} color="#000" />
+                  <Text style={styles.thBadgeText}>{tr(st.label)}</Text>
+                </View>
+                <Text style={styles.thSub}>{`${(issue.user && issue.user.login) || 'ghost'}  ·  ${tr(agoStr(issue.created_at))}`}</Text>
+              </View>
+
+              {isPr && !!pr && (
+                <View style={sharedStyles.thBox}>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.thBranchRow}>
+                      <Text style={styles.thBranch} numberOfLines={1}>{pr.head.label}</Text>
+                      <Ionicons name="arrow-forward" size={14} color={C.muted} />
+                      <Text style={styles.thBranch} numberOfLines={1}>{pr.base.ref}</Text>
+                    </View>
+                    <Text style={[sharedStyles.thBoxText, { marginTop: 8 }]}>
+                      {`${pr.commits} commit  ·  ${pr.changed_files} ${tr('fájl')}  ·  +${pr.additions} −${pr.deletions}`}
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              {!!(issue.labels && issue.labels.length) && (
+                <View style={styles.thLabels}>
+                  {issue.labels.map((l) => (
+                    <View key={l.id || l.name} style={[styles.thLabel, { borderColor: `#${l.color || '888888'}` }]}>
+                      <View style={[sharedStyles.thLabelDot, { backgroundColor: `#${l.color || '888888'}` }]} />
+                      <Text style={styles.thLabelText}>{l.name}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+              {!!(issue.assignees && issue.assignees.length) && (
+                <View style={styles.thLabels}>
+                  {issue.assignees.map((a) => (
+                    <View key={a.login} style={styles.thAssignee}>
+                      <UserDot user={a} size={18} />
+                      <Text style={styles.thLabelText}>{a.login}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+              {canPush && !!token && (
+                <Btn style={styles.thMetaBtn} onPress={() => setMetaOpen(true)}>
+                  <Ionicons name="pricetag-outline" size={15} color={ic('pricetag-outline')} />
+                  <Text style={styles.thMetaBtnText}>{tr('Címkék és hozzárendeltek')}</Text>
+                </Btn>
+              )}
+
+              {isPr && !!checks && (
+                <Btn style={sharedStyles.thBox} onPress={() => openExternal(`${issue.html_url}/checks`)}>
+                  <Ionicons
+                    name={checks.bad ? 'close-circle' : checks.wait ? 'time-outline' : 'checkmark-circle'}
+                    size={19}
+                    color={checks.bad ? '#ff6b6b' : checks.wait ? '#ffd54f' : '#4ade80'}
+                  />
+                  <Text style={[sharedStyles.thBoxText, { flex: 1 }]}>
+                    {checks.bad
+                      ? `${checks.bad}/${checks.ok + checks.bad + checks.wait} ${T2('ellenőrzés sikertelen', 'checks failing')}`
+                      : checks.wait
+                      ? `${checks.wait}/${checks.ok + checks.bad + checks.wait} ${T2('ellenőrzés folyamatban', 'checks pending')}`
+                      : `${T2('Minden ellenőrzés sikeres', 'All checks passed')} (${checks.ok})`}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={16} color={C.muted} />
+                </Btn>
+              )}
+              {isPr && (reviews.approved > 0 || reviews.changes > 0) && (
+                <View style={sharedStyles.thBox}>
+                  <Ionicons name="eye-outline" size={18} color={reviews.changes ? '#ff6b6b' : '#4ade80'} />
+                  <Text style={[sharedStyles.thBoxText, { flex: 1 }]}>
+                    {[
+                      reviews.changes ? `${reviews.changes} ${T2('változtatást kért', 'requested changes')}` : '',
+                      reviews.approved ? `${reviews.approved} ${T2('jóváhagyás', 'approved')}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join('  ·  ')}
+                  </Text>
+                </View>
+              )}
+
+              {isPr && !!pr && issue.state === 'open' && canPush && !!token && (
+                <View style={[sharedStyles.thBox, { flexDirection: 'column', alignItems: 'stretch' }]}>
+                  <Text style={sharedStyles.thBoxText}>{tr(mergeMsg)}</Text>
+                  <View style={[sharedStyles.rowCenter, { gap: 8, marginTop: 10, flexWrap: 'wrap' }]}>
+                    <Btn style={[sharedStyles.cmpGreen, { paddingVertical: 10, paddingHorizontal: 16 }, !canMerge && { opacity: 0.4 }]} onPress={() => canMerge && setMergeOpen(true)}>
+                      <Text style={sharedStyles.cmpGreenText}>{tr('Egyesítés…')}</Text>
+                    </Btn>
+                    {ms === 'behind' && (
+                      <Btn style={[styles.thGhost, busy === 'update' && { opacity: 0.5 }]} onPress={updateBranch}>
+                        <Text style={styles.thGhostText}>{tr('Ág frissítése')}</Text>
+                      </Btn>
+                    )}
+                  </View>
+                </View>
+              )}
+              {canDelBranch && (
+                <View style={sharedStyles.thBox}>
+                  <Text style={[sharedStyles.thBoxText, { flex: 1 }]}>{pr.head.ref}</Text>
+                  <Btn style={styles.thGhost} onPress={deleteBranch}>
+                    <Text style={styles.thGhostText}>{tr('Ág törlése')}</Text>
+                  </Btn>
+                </View>
+              )}
+
+              {isPr && (
+                <View style={[sharedStyles.segRow, { marginTop: 4 }]}>
+                  <Btn style={[sharedStyles.seg, tab === 'conv' && sharedStyles.segOn]} onPress={() => setTab('conv')}>
+                    <Text style={sharedStyles.segText}>{tr('Beszélgetés')}</Text>
+                  </Btn>
+                  <Btn style={[sharedStyles.seg, tab === 'files' && sharedStyles.segOn]} onPress={() => setTab('files')}>
+                    <Text style={sharedStyles.segText}>{`${tr('Fájlok')}${pr ? ` (${pr.changed_files})` : ''}`}</Text>
+                  </Btn>
+                </View>
+              )}
+
+              {tab === 'conv' ? (
+                <View>
+                  <CommentCard
+                    c={{ id: 'body', user: issue.user, body: issue.body, created_at: issue.created_at, updated_at: issue.updated_at, assoc: issue.author_association, reactions: issue.reactions, kind: 'body' }}
+                    issueAuthor={issueAuthor}
+                    ctx={ctx}
+                    token={token}
+                    reactBase={`${base}/issues/${number}`}
+                    onMenu={openMenu}
+                  />
+                  <View
+                    onLayout={(e) => {
+                      posRef.current.tl = e.nativeEvent.layout.y;
+                    }}
+                  >
+                    {events.map(renderEvent)}
+                  </View>
+                </View>
+              ) : files === null ? (
+                <ActivityIndicator color={C.muted} style={{ marginVertical: 24 }} />
+              ) : files === 'err' ? (
+                <Text style={sharedStyles.repoNote}>{tr('Nem sikerült betölteni a fájlokat.')}</Text>
+              ) : files.length === 0 ? (
+                <Text style={sharedStyles.repoNote}>{tr('Nincs módosított fájl.')}</Text>
+              ) : (
+                <View style={sharedStyles.fileList}>
+                  {files.map((f, i) => {
+                    const icon =
+                      f.status === 'added' ? 'add-circle-outline' : f.status === 'removed' ? 'remove-circle-outline' : f.status === 'renamed' ? 'swap-horizontal-outline' : 'create-outline';
+                    const open = openF === f.filename;
+                    return (
+                      <View key={f.filename} style={i === files.length - 1 && !open ? null : { borderBottomWidth: 1, borderColor: C.gray }}>
+                        <Btn style={[sharedStyles.fileRow, { borderBottomWidth: 0 }]} onPress={() => setOpenF(open ? null : f.filename)}>
+                          <Ionicons name={icon} size={19} color={ic(icon)} />
+                          <Text style={sharedStyles.fileName} numberOfLines={1} ellipsizeMode="head">{f.filename}</Text>
+                          <Text style={styles.diffStatAdd}>{`+${f.additions}`}</Text>
+                          <Text style={styles.diffStatDel}>{`−${f.deletions}`}</Text>
+                        </Btn>
+                        {open && (f.patch ? <PatchView patch={f.patch} /> : <Text style={sharedStyles.repoNote}>{tr('Nincs megjeleníthető diff (bináris vagy túl nagy fájl).')}</Text>)}
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          )}
+        </PullScroll>
+
+        {!!issue && !error && !!token && (
+          <View style={styles.thBar}>
+            {issue.locked && !canPush ? (
+              <View style={[styles.thReply, { opacity: 0.6 }]}>
+                <Ionicons name="lock-closed-outline" size={17} color={ic('lock-closed-outline')} />
+                <Text style={styles.thReplyText}>{tr('A beszélgetés zárolva van.')}</Text>
+              </View>
+            ) : (
+              <Btn style={styles.thReply} onPress={() => setEditor({ mode: 'comment' })}>
+                <Ionicons name="chatbubble-outline" size={17} color={ic('chatbubble-outline')} />
+                <Text style={styles.thReplyText}>{tr('Hozzászólás írása…')}</Text>
+              </Btn>
+            )}
+            {isPr && st.key !== 'merged' && (
+              <Btn style={sharedStyles.roundBtn} onPress={() => setEditor({ mode: 'review' })}>
+                <Ionicons name="eye-outline" size={19} color={ic('eye-outline')} />
+              </Btn>
+            )}
+          </View>
+        )}
+
+        {!!editor && !!issue && (
+          <ThreadEditor
+            cfg={editor}
+            owner={owner}
+            name={name}
+            number={number}
+            token={token}
+            issue={issue}
+            isPr={isPr}
+            canToggle={canToggle}
+            ctx={ctx}
+            onClose={() => setEditor(null)}
+            onDone={() => {
+              setEditor(null);
+              changed();
+              setTimeout(() => scrollRef.current && editor.mode !== 'edit' && editor.mode !== 'edit-issue' && scrollRef.current.scrollToEnd({ animated: true }), 700);
+            }}
+          />
+        )}
+        {mergeOpen && !!pr && (
+          <MergeSheet
+            pr={pr}
+            repoInfo={repoInfo}
+            owner={owner}
+            name={name}
+            token={token}
+            onClose={() => setMergeOpen(false)}
+            onDone={() => {
+              setMergeOpen(false);
+              changed();
+            }}
+          />
+        )}
+        {metaOpen && !!issue && (
+          <MetaSheet
+            owner={owner}
+            name={name}
+            number={number}
+            token={token}
+            issue={issue}
+            onClose={() => setMetaOpen(false)}
+            onDone={() => {
+              setMetaOpen(false);
+              changed();
+            }}
+          />
+        )}
+        <ListSheet data={sheet} onClose={() => setSheet(null)} />
+        {!!child && <ThreadScreen target={child} token={token} onClose={() => setChild(null)} />}
+        {gh.layer}
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  thTitle: { color: C.text, fontSize: 22, fontWeight: '800', lineHeight: 28 },
+  thSubRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 10, marginBottom: 14 },
+  thBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
+  thBadgeText: { color: '#000', fontSize: 12.5, fontWeight: '800' },
+  thSub: { color: C.muted, fontSize: 13 },
+  thBranchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  thBranch: { color: '#4da3ff', fontFamily: MONO, fontSize: 12.5, backgroundColor: C.gray, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden', flexShrink: 1 },
+  thLabels: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
+  thLabel: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, paddingHorizontal: 9, paddingVertical: 3 },
+  thLabelText: { color: C.text, fontSize: 12.5, fontWeight: '600' },
+  thAssignee: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.gray, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 3 },
+  thMetaBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', backgroundColor: C.gray, borderRadius: SQ, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 12 },
+  thMetaBtnText: { color: C.text, fontSize: 13, fontWeight: '700' },
+  thGhost: { backgroundColor: C.gray, borderRadius: SQ, paddingVertical: 10, paddingHorizontal: 16, alignItems: 'center' },
+  thGhostText: { color: C.text, fontSize: 14, fontWeight: '700' },
+  thBar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: 1, borderColor: C.gray, backgroundColor: C.bg },
+  thReply: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.gray, borderRadius: SQ, paddingHorizontal: 16, paddingVertical: 12 },
+  thReplyText: { color: C.muted, fontSize: 14.5 },
+  evBold: { color: C.text, fontWeight: '800' },
+  diffStatAdd: { color: '#4ade80', fontSize: 12, fontWeight: '700' },
+  diffStatDel: { color: '#ff6b6b', fontSize: 12, fontWeight: '700' },
+});

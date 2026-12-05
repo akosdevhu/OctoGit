@@ -1,0 +1,862 @@
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import { View, StyleSheet, StatusBar, Animated, useWindowDimensions, AppState } from 'react-native';
+import {
+  loadAll,
+  markThreadRead,
+  markAllRead,
+  createRepo,
+  starRepo,
+  unstarRepo,
+  fetchOrgs,
+  fetchGists,
+  AuthError,
+  ApiError,
+} from '../../github';
+import { appAlert } from '../components/AppAlert';
+import { Header, HeaderBlurSource } from '../components/Header';
+import { ListSheet } from '../components/ListSheet';
+import { NewRepoModal } from '../components/NewRepoModal';
+import { ProfileModal } from '../components/ProfileModal';
+import { DetailSheet } from '../components/SettingsParts';
+import { OCTOGIT_REPO } from '../config/constants';
+import { INITIAL_NOTIFS, MOCK_GISTS, MOCK_ORGS, MOCK_USER, REPOS } from '../data/mock';
+import { usePinnedRepos, useWatchedRepos } from '../hooks/useRepoLists';
+import { tr, useLang } from '../i18n/index';
+import { ExpoUpdates } from '../lib/optional';
+import { CapsuleNav } from './CapsuleNav';
+import { GhLinkContext } from './ghLinkContext';
+import { GhIncomingLinks } from './ghLinks';
+import { AboutScreen } from '../screens/AboutScreen';
+import { BoardScreen, fetchBoardNewest, loadBoardSeen, saveBoardSeen } from '../screens/BoardScreen';
+import { ExploreScreen } from '../screens/ExploreScreen';
+import { HomeScreen } from '../screens/HomeScreen';
+import { NotificationsScreen } from '../screens/NotificationsScreen';
+import { RepoScreen } from '../screens/RepoScreen';
+import { RepoSettingsScreen } from '../screens/RepoSettingsScreen';
+import { ReposScreen } from '../screens/ReposScreen';
+import { SettingsScreen } from '../screens/SettingsScreen';
+import { UpdateScreen } from '../screens/UpdateScreen';
+import { ThreadScreen } from '../screens/thread/ThreadScreen';
+import { MeContext } from '../screens/thread/shared';
+import { tokenReallyInvalid, unwatchRepo, watchRepo } from '../services/githubApi';
+import {
+  fetchLatestOctogit,
+  otaFromManifest,
+  UPDATE_TEST,
+  UPDATE_TEST_OTA,
+  verGt,
+} from '../services/updates';
+import {
+  loadDone,
+  loadImportant,
+  loadUpdateDismissed,
+  saveDone,
+  saveImportant,
+  saveUpdateDismissed,
+} from '../storage/prefs';
+import { sharedStyles } from '../styles/shared';
+import { C } from '../theme/colors';
+import { HeaderInsetContext, TOP_INSET } from '../theme/insets';
+import { appVersion, OTA_ENABLED } from '../utils/appInfo';
+import { notifSheet } from '../utils/sheets';
+
+export function MainApp({ token, onLogout }) {
+  const { width } = useWindowDimensions();
+  useLang();
+  const [repos, setRepos] = useState(token ? [] : REPOS);
+  const [user, setUser] = useState(token ? null : MOCK_USER);
+  const [notifs, setNotifs] = useState(token ? [] : INITIAL_NOTIFS);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [repoFilter, setRepoFilter] = useState('all');
+  const [newRepoOpen, setNewRepoOpen] = useState(false);
+  const [repoSettings, setRepoSettings] = useState(null);
+  const { pinnedKeys, setPinnedKeys, togglePin } = usePinnedRepos();
+  const { watched, setWatched } = useWatchedRepos(token);
+  const [listSheet, setListSheet] = useState(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [repoView, setRepoView] = useState(null);
+  const [threadView, setThreadView] = useState(null);
+  const [importantIds, setImportantIds] = useState([]);
+  const importantSet = useMemo(() => new Set(importantIds), [importantIds]);
+  useEffect(() => {
+    let alive = true;
+    loadImportant().then((ids) => alive && setImportantIds((cur) => Array.from(new Set([...ids, ...cur]))));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const doneRemoved = useRef(new Set());
+  const [doneIds, setDoneIds] = useState([]);
+  const doneSet = useMemo(() => new Set(doneIds), [doneIds]);
+  const doneLoaded = useRef(false);
+  useEffect(() => {
+    let alive = true;
+    loadDone().then((ids) => {
+      if (!alive) return;
+      setDoneIds((cur) => Array.from(new Set([...ids.filter((x) => !doneRemoved.current.has(x)), ...cur])));
+      doneLoaded.current = true;
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (doneLoaded.current) saveDone(doneIds.length > 500 ? doneIds.slice(-500) : doneIds);
+  }, [doneIds]);
+  useEffect(() => {
+    if (doneIds.some((id) => importantSet.has(id))) setDoneIds((cur) => cur.filter((id) => !importantSet.has(id)));
+  }, [doneIds, importantSet]);
+  const removeDone = (id) => {
+    doneRemoved.current.add(id);
+    setDoneIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur));
+  };
+  const toggleImportant = (n) => {
+    const id = String(n.id);
+    const becomes = !importantIds.includes(id);
+    setImportantIds((cur) => {
+      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      saveImportant(next);
+      return next;
+    });
+    if (becomes) removeDone(id);
+  };
+  const toggleDone = (n, on) => {
+    const id = String(n.id);
+    const want = on === undefined ? !doneIds.includes(id) : !!on;
+    if (!want) {
+      removeDone(id);
+      return;
+    }
+    if (importantIds.includes(id)) return;
+    doneRemoved.current.delete(id);
+    setDoneIds((cur) => (cur.includes(id) ? cur : [...cur, id]));
+  };
+  const openSheet = (sh) => (sh && sh.repo ? setRepoView(sh.repo) : setSelected(sh));
+
+  const pagerRef = useRef(null);
+  const scrollX = useRef(new Animated.Value(0)).current;
+  const scrollXJS = useRef(new Animated.Value(0)).current;
+  const position = useMemo(() => Animated.divide(scrollX, width), [scrollX, width]);
+  const positionJS = useMemo(() => Animated.divide(scrollXJS, width), [scrollXJS, width]);
+  const onScroll = useMemo(
+    () =>
+      Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
+        useNativeDriver: true,
+        listener: (e) => scrollXJS.setValue(e.nativeEvent.contentOffset.x),
+      }),
+    [scrollX, scrollXJS]
+  );
+
+  const posRef = useRef(0);
+  useEffect(() => {
+    const id = scrollXJS.addListener(({ value }) => {
+      posRef.current = value / width;
+    });
+    return () => scrollXJS.removeListener(id);
+  }, [scrollXJS, width]);
+
+  const loadBusy = useRef(false);
+  const lastNotifSig = useRef('');
+  const load = useCallback(
+    async (silent) => {
+      if (!token) return;
+      const quiet = silent === true;
+      if (quiet && loadBusy.current) return;
+      loadBusy.current = true;
+      if (!quiet) setRefreshing(true);
+      try {
+        const data = await loadAll(token);
+        const sig = JSON.stringify(data.notifs.map((x) => [x.id, x.unread, x.time, x.title]));
+        if (!quiet || sig !== lastNotifSig.current) {
+          lastNotifSig.current = sig;
+          setNotifs(data.notifs);
+        }
+        if (!quiet) {
+          setUser(data.user);
+          setRepos(data.repos);
+          setLoadError('');
+        }
+      } catch (e) {
+        if (e instanceof AuthError) {
+          if (await tokenReallyInvalid(token)) {
+            onLogout();
+          } else if (!quiet) {
+            setLoadError('Nem sikerült betölteni az adatokat. Húzd lefelé a frissítéshez.');
+          }
+        } else if (!quiet) {
+          setLoadError('Nem sikerült betölteni az adatokat. Húzd lefelé a frissítéshez.');
+        }
+      } finally {
+        loadBusy.current = false;
+        if (!quiet) setRefreshing(false);
+      }
+    },
+    [token, onLogout]
+  );
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    const iv = setInterval(() => {
+      if (AppState.currentState === 'active') load(true);
+    }, 60000);
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') load(true);
+    });
+    return () => {
+      clearInterval(iv);
+      sub.remove();
+    };
+  }, [token, load]);
+
+  const [latestRel, setLatestRel] = useState(null);
+  useEffect(() => {
+    let dead = false;
+    const run = async () => {
+      const r = await fetchLatestOctogit();
+      if (!dead && r) setLatestRel(r);
+    };
+    run();
+    const iv = setInterval(() => {
+      if (AppState.currentState === 'active') run();
+    }, 30 * 60000);
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') run();
+    });
+    return () => {
+      dead = true;
+      clearInterval(iv);
+      sub.remove();
+    };
+  }, []);
+  const [boardNewest, setBoardNewest] = useState(0);
+  const [boardSeen, setBoardSeen] = useState(null);
+  const boardSeenRef = useRef(0);
+  useEffect(() => {
+    let alive = true;
+    loadBoardSeen().then((v) => {
+      if (!alive) return;
+      boardSeenRef.current = Math.max(boardSeenRef.current, v);
+      setBoardSeen(boardSeenRef.current);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!token) return undefined;
+    let dead = false;
+    const run = async () => {
+      const t = await fetchBoardNewest(token);
+      if (!dead && t !== null) setBoardNewest((cur) => (t > cur ? t : cur));
+    };
+    run();
+    const iv = setInterval(() => {
+      if (AppState.currentState === 'active') run();
+    }, 10 * 60000);
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') run();
+    });
+    return () => {
+      dead = true;
+      clearInterval(iv);
+      sub.remove();
+    };
+  }, [token]);
+  const boardNew = !!token && boardSeen !== null && boardNewest > boardSeen;
+  const markBoardSeen = useCallback((ts) => {
+    if (!ts) return;
+    if (ts > boardSeenRef.current) {
+      boardSeenRef.current = ts;
+      saveBoardSeen(ts);
+      setBoardSeen(ts);
+    }
+    setBoardNewest((cur) => (ts > cur ? ts : cur));
+  }, []);
+  const [ota, setOta] = useState(null);
+  const [otaChecking, setOtaChecking] = useState(false);
+  const [otaCheckedAt, setOtaCheckedAt] = useState(null);
+  const checkOta = useCallback(async () => {
+    if (!OTA_ENABLED) return null;
+    setOtaChecking(true);
+    try {
+      const r = await ExpoUpdates.checkForUpdateAsync();
+      const info = r && r.isAvailable ? otaFromManifest(r.manifest) : null;
+      setOta((cur) => (cur && info && cur.id === info.id ? cur : info));
+      setOtaCheckedAt(new Date());
+      return info;
+    } catch (e) {
+      return null;
+    } finally {
+      setOtaChecking(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (!OTA_ENABLED) return undefined;
+    checkOta();
+    const iv = setInterval(() => {
+      if (AppState.currentState === 'active') checkOta();
+    }, 30 * 60000);
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') checkOta();
+    });
+    return () => {
+      clearInterval(iv);
+      sub.remove();
+    };
+  }, [checkOta]);
+  const testActive = UPDATE_TEST && __DEV__ && !token;
+  const releaseNewer = !!latestRel && verGt(latestRel.tag, appVersion());
+  const updateAvail = testActive || !!ota || releaseNewer;
+  const shownRel = testActive ? UPDATE_TEST_OTA : ota || (releaseNewer ? latestRel : null);
+
+  const [dismissedTag, setDismissedTag] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    loadUpdateDismissed().then((v) => alive && setDismissedTag(v));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const updateBanner =
+    updateAvail && !!shownRel && dismissedTag !== null && dismissedTag !== shownRel.tag ? shownRel : null;
+  const [bannerExpanded, setBannerExpanded] = useState(true);
+  const collapseBanner = useCallback(() => setBannerExpanded(false), []);
+  const hasBanner = !!updateBanner;
+  const capsuleTouch = useRef(false);
+  const onCapsuleTouch = useCallback(() => {
+    capsuleTouch.current = true;
+  }, []);
+  const onRootTouch = useCallback(() => {
+    if (capsuleTouch.current) {
+      capsuleTouch.current = false;
+      return;
+    }
+    setBannerExpanded(false);
+  }, []);
+  useEffect(() => {
+    if (!hasBanner || !bannerExpanded) return undefined;
+    const t = setTimeout(() => setBannerExpanded(false), 5000);
+    return () => clearTimeout(t);
+  }, [hasBanner, bannerExpanded]);
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const openUpdateScreen = useCallback(() => setUpdateOpen(true), []);
+  const openLatestRelease = useCallback(() => {
+    setUpdateOpen(false);
+    setTimeout(() => setRepoView({ ...OCTOGIT_REPO, relLatest: true }), 350);
+  }, []);
+  const installOta = useCallback(async () => {
+    if (testActive) {
+      await new Promise((r) => setTimeout(r, 1500));
+      return;
+    }
+    await ExpoUpdates.fetchUpdateAsync();
+    await ExpoUpdates.reloadAsync();
+  }, [testActive]);
+  const dismissUpdate = useCallback(() => {
+    const tag = (shownRel && shownRel.tag) || '';
+    setDismissedTag(tag);
+    if (!testActive) saveUpdateDismissed(tag);
+  }, [shownRel, testActive]);
+
+  const [headerH, setHeaderH] = useState(TOP_INSET + 66);
+  const onHeaderMeasure = useCallback((h) => setHeaderH((c) => (Math.abs(c - h) < 0.5 ? c : h)), []);
+  const headerBlurTarget = useRef(null);
+
+  const markAll = useCallback(() => {
+    setNotifs((arr) => arr.map((n) => ({ ...n, unread: false })));
+    if (token) markAllRead(token).catch(() => load(true));
+  }, [token, load]);
+
+  const starredSet = useMemo(
+    () =>
+      new Set(
+        repos.filter((r) => r.scope.includes('starred')).map((r) => `${r.owner}/${r.name}`)
+      ),
+    [repos]
+  );
+
+  const allRepos = useMemo(() => {
+    const wk = new Set(watched.map((r) => `${r.owner}/${r.name}`));
+    const seen = new Set();
+    const base = repos.map((r) => {
+      const k = `${r.owner}/${r.name}`;
+      seen.add(k);
+      return wk.has(k) && !r.scope.includes('watching') ? { ...r, scope: [...r.scope, 'watching'] } : r;
+    });
+    return [...base, ...watched.filter((r) => !seen.has(`${r.owner}/${r.name}`))];
+  }, [repos, watched]);
+
+  const onRepoSaved = useCallback(
+    (old, upd) => {
+      const same = (r) => r.owner === old.owner && r.name === old.name;
+      setRepos((prev) => prev.map((r) => (same(r) ? { ...r, name: upd.name, desc: upd.desc, isPrivate: upd.isPrivate, url: upd.url } : r)));
+      if (upd.name !== old.name) {
+        const ok = `${old.owner}/${old.name}`;
+        const nk = `${old.owner}/${upd.name}`;
+        setPinnedKeys((cur) => cur.map((k) => (k === ok ? nk : k)));
+      }
+    },
+    [setPinnedKeys]
+  );
+  const onRepoDeleted = useCallback(
+    (old) => {
+      setRepos((prev) => prev.filter((r) => !(r.owner === old.owner && r.name === old.name)));
+      setPinnedKeys((cur) => cur.filter((k) => k !== `${old.owner}/${old.name}`));
+    },
+    [setPinnedKeys]
+  );
+
+  const topLang = useMemo(() => {
+    const count = {};
+    repos.forEach((r) => {
+      if (r.scope.includes('mine') && r.lang && r.lang !== '–') {
+        count[r.lang] = (count[r.lang] || 0) + 1;
+      }
+    });
+    const best = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+    return best || null;
+  }, [repos]);
+
+  const toggleStar = useCallback(
+    (item) => {
+      const full = `${item.owner}/${item.name}`;
+      const same = (r) => `${r.owner}/${r.name}` === full;
+      const wasStarred = starredSet.has(full);
+
+      setRepos((prev) => {
+        if (wasStarred) {
+          return prev.flatMap((r) => {
+            if (!same(r)) return [r];
+            const scope = r.scope.filter((x) => x !== 'starred');
+            return scope.length ? [{ ...r, scope }] : [];
+          });
+        }
+        if (prev.some(same)) {
+          return prev.map((r) => (same(r) ? { ...r, scope: [...r.scope, 'starred'] } : r));
+        }
+        return [
+          ...prev,
+          {
+            id: String(item.id),
+            owner: item.owner,
+            name: item.name,
+            desc: item.desc,
+            lang: item.lang,
+            stars: item.stars,
+            forks: item.forks,
+            updated: item.updated || '',
+            isPrivate: false,
+            scope: ['starred'],
+            url: item.url,
+          },
+        ];
+      });
+
+      if (token) {
+        const call = wasStarred ? unstarRepo : starRepo;
+        call(token, item.owner, item.name).catch(() => {
+          setLoadError('Nem sikerült a csillagozás. Húzd lefelé a frissítéshez.');
+          load();
+        });
+      }
+    },
+    [starredSet, token, load]
+  );
+  const watchedSet = useMemo(
+    () => new Set(allRepos.filter((r) => r.scope.includes('watching')).map((r) => `${r.owner}/${r.name}`)),
+    [allRepos]
+  );
+
+  const toggleWatch = useCallback(
+    (item) => {
+      const full = `${item.owner}/${item.name}`;
+      const same = (r) => `${r.owner}/${r.name}` === full;
+      const was = watchedSet.has(full);
+      const entry = {
+        id: `w${item.id}`,
+        owner: item.owner,
+        name: item.name,
+        desc: item.desc || '',
+        lang: item.lang || '–',
+        stars: item.stars || 0,
+        forks: item.forks || 0,
+        updated: item.updated || '',
+        isPrivate: false,
+        scope: ['watching'],
+        url: item.url,
+      };
+      const apply = (on) => {
+        if (on) {
+          setWatched((cur) => (cur.some(same) ? cur : [...cur, entry]));
+        } else {
+          setWatched((cur) => cur.filter((r) => !same(r)));
+          setRepos((prev) =>
+            prev.flatMap((r) => {
+              if (!same(r)) return [r];
+              const scope = r.scope.filter((x) => x !== 'watching');
+              return scope.length ? [{ ...r, scope }] : [];
+            })
+          );
+        }
+      };
+      apply(!was);
+      if (token) {
+        const call = was ? unwatchRepo(token, item.owner, item.name) : watchRepo(token, item.owner, item.name);
+        call.catch((e) => {
+          apply(was);
+          appAlert(
+            tr('Figyelés'),
+            `${tr('Nem sikerült módosítani a figyelést.')} (${e && e.status ? e.status : e && e.message ? e.message : '?'})\n${tr('Ehhez a GitHub-bejelentkezésnek kell a „notifications” vagy a „repo” jogosultság.')}`
+          );
+        });
+      }
+    },
+    [watchedSet, token, setWatched]
+  );
+  const ghLinkCtx = useMemo(
+    () => ({ token, starredSet, onToggleStar: toggleStar, watchedSet, onToggleWatch: toggleWatch }),
+    [token, starredSet, toggleStar, watchedSet, toggleWatch]
+  );
+
+  const createNewRepo = useCallback(
+    async ({ name, description, isPrivate }) => {
+      try {
+        let repo;
+        if (token) {
+          repo = await createRepo(token, { name, description, isPrivate });
+        } else {
+          const login = user ? user.login : 'octogit-demo';
+          repo = {
+            id: `new-${Date.now()}`,
+            owner: login,
+            name,
+            desc: description,
+            lang: '–',
+            stars: 0,
+            forks: 0,
+            updated: 'most',
+            isPrivate,
+            scope: ['mine'],
+            url: `https://github.com/${login}/${name}`,
+          };
+        }
+        setRepos((prev) => [repo, ...prev]);
+        setRepoFilter('all');
+        setNewRepoOpen(false);
+        return { ok: true };
+      } catch (e) {
+        if (e instanceof AuthError) {
+          if (await tokenReallyInvalid(token)) {
+            onLogout();
+            return { ok: false, error: 'Lejárt a bejelentkezés.' };
+          }
+          return { ok: false, error: 'Nem sikerült létrehozni a repót.' };
+        }
+        if (e instanceof ApiError && e.status === 422) {
+          return { ok: false, error: 'Ilyen nevű repód már van, vagy érvénytelen a név.' };
+        }
+        return { ok: false, error: 'Nem sikerült létrehozni a repót.' };
+      }
+    },
+    [token, user, onLogout]
+  );
+
+  const openNewRepo = useCallback(() => setNewRepoOpen(true), []);
+
+  const showList = useCallback(
+    async (title, empty, loader) => {
+      setListSheet({ title, empty, loading: true, items: [] });
+      try {
+        const items = await loader();
+        setListSheet({ title, empty, loading: false, items });
+      } catch (e) {
+        if (e instanceof AuthError && (await tokenReallyInvalid(token))) {
+          setListSheet(null);
+          onLogout();
+        } else {
+          setListSheet({ title, empty: 'Nem sikerült betölteni.', loading: false, items: [] });
+        }
+      }
+    },
+    [onLogout, token]
+  );
+
+  const scrollToPos = (pos, animated) => {
+    const node = pagerRef.current?.getNode?.() ?? pagerRef.current;
+    node?.scrollTo({ x: pos * width, animated });
+  };
+  const goTo = (i) => scrollToPos(i, true);
+
+  const unread = notifs.filter((n) => n.unread).length;
+  const openProfile = useCallback(() => setProfileOpen(true), []);
+
+  const openNotif = (n) => {
+    setNotifs((arr) => arr.map((x) => (x.id === n.id ? { ...x, unread: false } : x)));
+    if (token && n.unread) markThreadRead(token, n.id).catch(() => load(true));
+    if (!token) {
+      setSelected(notifSheet(n));
+      return;
+    }
+    const parts = String(n.repo || '').split('/');
+    setThreadView({ notif: n, owner: parts[0], name: parts[1] });
+  };
+
+  const threadFallback = (info) => {
+    const tv = threadView;
+    setThreadView(null);
+    if (!tv || !tv.notif) return;
+    setTimeout(() => {
+      if (info && info.relId) {
+        setRepoView({ owner: tv.owner, name: tv.name, desc: '', lang: '', stars: null, forks: null, isPrivate: false, relId: info.relId });
+      } else {
+        const sh = notifSheet(tv.notif);
+        setSelected({ ...sh, url: (info && info.url) || sh.url });
+      }
+    }, 350);
+  };
+
+  const handleMenu = (key) => {
+    if (key === 'update') {
+      setProfileOpen(false);
+      setTimeout(() => setUpdateOpen(true), 350);
+      return;
+    }
+    if (key === 'starred') {
+      setProfileOpen(false);
+      setTimeout(() => {
+        setRepoFilter('starred');
+        goTo(1);
+      }, 350);
+      return;
+    }
+    if (key === 'orgs') {
+      showList('Szervezetek', 'Nem vagy tagja egy szervezetnek sem.', () =>
+        token ? fetchOrgs(token) : Promise.resolve(MOCK_ORGS)
+      );
+    } else if (key === 'gists') {
+      showList('Gist-ek', 'Még nincs gist-ed.', () =>
+        token ? fetchGists(token) : Promise.resolve(MOCK_GISTS)
+      );
+    } else if (key === 'settings') {
+      setSettingsOpen(true);
+    } else if (key === 'about') {
+      setAboutOpen(true);
+    } else if (key === 'board') {
+      setBoardOpen(true);
+    }
+  };
+
+  return (
+    <MeContext.Provider value={(user && user.login) || ''}>
+    <GhLinkContext.Provider value={ghLinkCtx}>
+    <View style={styles.containerMain} onTouchStart={bannerExpanded ? onRootTouch : undefined}>
+      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
+
+      <Header
+        position={position}
+        scrollXJS={scrollXJS}
+        width={width}
+        onProfile={openProfile}
+        onMarkAll={markAll}
+        onAdd={openNewRepo}
+        user={user}
+        updateAvail={updateAvail}
+        boardNew={boardNew}
+        updateBanner={updateBanner}
+        updateExpanded={bannerExpanded}
+        onUpdatePress={openUpdateScreen}
+        onUpdateDismiss={dismissUpdate}
+        onUpdateCollapse={collapseBanner}
+        onMeasure={onHeaderMeasure}
+        notice={loadError}
+        blurTarget={headerBlurTarget}
+        onCapsuleTouch={onCapsuleTouch}
+      />
+
+      <HeaderInsetContext.Provider value={headerH}>
+      <HeaderBlurSource targetRef={headerBlurTarget}>
+      <Animated.ScrollView
+        ref={pagerRef}
+        style={sharedStyles.flex}
+        horizontal
+        pagingEnabled
+        scrollEnabled={false}
+        bounces={false}
+        overScrollMode="never"
+        decelerationRate="fast"
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={onScroll}
+      >
+        <View style={{ width }}>
+          <HomeScreen
+            repos={allRepos}
+            notifs={notifs}
+            onOpen={openSheet}
+            onOpenNotif={openNotif}
+            onToggleDone={toggleDone}
+            doneSet={doneSet}
+            onToggleImportant={toggleImportant}
+            importantSet={importantSet}
+            onSeeRepos={() => goTo(1)}
+            onSeeNotifs={() => goTo(2)}
+            refreshing={refreshing}
+            onRefresh={token ? load : undefined}
+            pinnedKeys={pinnedKeys}
+            onTogglePin={togglePin}
+          />
+        </View>
+        <View style={{ width }}>
+          <ReposScreen
+            repos={allRepos}
+            filter={repoFilter}
+            onFilter={setRepoFilter}
+            onOpen={openSheet}
+            onSettings={setRepoSettings}
+            onToggleWatch={toggleWatch}
+            onToggleStar={toggleStar}
+            refreshing={refreshing}
+            onRefresh={token ? load : undefined}
+          />
+        </View>
+        <View style={{ width }}>
+          <NotificationsScreen
+            notifs={notifs}
+            onOpenNotif={openNotif}
+            onToggleDone={toggleDone}
+            doneSet={doneSet}
+            onToggleImportant={toggleImportant}
+            importantSet={importantSet}
+            refreshing={refreshing}
+            onRefresh={token ? load : undefined}
+          />
+        </View>
+        <View style={{ width }}>
+          <ExploreScreen
+            token={token}
+            login={user ? user.login : null}
+            starredSet={starredSet}
+            watchedSet={watchedSet}
+            onToggleStar={toggleStar}
+            onToggleWatch={toggleWatch}
+            onOpen={openSheet}
+          />
+        </View>
+      </Animated.ScrollView>
+      </HeaderBlurSource>
+      </HeaderInsetContext.Provider>
+
+      <CapsuleNav
+        position={positionJS}
+        onSelect={goTo}
+        unread={unread}
+        getPos={() => posRef.current}
+        onScrubEnd={goTo}
+        scrollXJS={scrollXJS}
+        width={width}
+      />
+      <ProfileModal
+        user={user || MOCK_USER}
+        visible={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        onLogout={onLogout}
+        onMenu={handleMenu}
+        updateAvail={updateAvail}
+        boardNew={boardNew}
+      >
+        <ListSheet data={listSheet} onClose={() => setListSheet(null)} />
+        <AboutScreen
+          visible={aboutOpen}
+          token={token}
+          starredSet={starredSet}
+          onToggleStar={toggleStar}
+          onOpenRepo={(it) => {
+            setAboutOpen(false);
+            setProfileOpen(false);
+            setTimeout(
+              () =>
+                setRepoView({
+                  owner: it.owner,
+                  name: it.name,
+                  desc: it.desc,
+                  lang: it.lang,
+                  stars: it.stars,
+                  forks: it.forks,
+                  isPrivate: false,
+                  url: it.url,
+                }),
+              350
+            );
+          }}
+          onClose={() => setAboutOpen(false)}
+        />
+        <BoardScreen
+          visible={boardOpen}
+          token={token}
+          user={user}
+          onSeen={markBoardSeen}
+          onClose={() => setBoardOpen(false)}
+        />
+        <SettingsScreen
+          visible={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          user={user}
+        />
+      </ProfileModal>
+      <UpdateScreen
+        visible={updateOpen}
+        onClose={() => setUpdateOpen(false)}
+        update={shownRel}
+        checking={otaChecking}
+        checkedAt={otaCheckedAt}
+        onCheck={checkOta}
+        onInstall={installOta}
+        onOpenRelease={openLatestRelease}
+      />
+      <DetailSheet selected={selected} onClose={() => setSelected(null)} />
+      {!!threadView && (
+        <ThreadScreen
+          target={threadView}
+          token={token}
+          onClose={() => setThreadView(null)}
+          onFallback={threadFallback}
+          onChanged={() => load(true)}
+        />
+      )}
+      {!!repoView && (
+        <RepoScreen repo={repoView} token={token} starredSet={starredSet} onToggleStar={toggleStar} onClose={() => setRepoView(null)} />
+      )}
+      {!!repoSettings && (
+        <RepoSettingsScreen
+          repo={repoSettings}
+          token={token}
+          onClose={() => setRepoSettings(null)}
+          onSaved={onRepoSaved}
+          onDeleted={onRepoDeleted}
+        />
+      )}
+      <NewRepoModal
+        visible={newRepoOpen}
+        onClose={() => setNewRepoOpen(false)}
+        onCreate={createNewRepo}
+      />
+      <GhIncomingLinks />
+    </View>
+    </GhLinkContext.Provider>
+    </MeContext.Provider>
+  );
+}
+
+const styles = StyleSheet.create({
+  containerMain: { flex: 1, backgroundColor: C.bg },
+});
