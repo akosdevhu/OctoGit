@@ -504,6 +504,8 @@ const EN = {
   'Hozzászólás írása…': 'Write a comment…',
   'Törlöd a hozzászólást?': 'Delete the comment?',
   'Ez nem vonható vissza.': 'This can’t be undone.',
+  'Visszavonás': 'Undo',
+  'Módosítások visszavonása': 'Revert all changes',
   'Idézés': 'Quote reply',
   'Lezárt': 'Closed',
   'Lezárt / egyesített': 'Closed / merged',
@@ -544,6 +546,10 @@ const tr = (s) => {
 };
 
 const OCTOGIT_LOGO = require('./assets/icon.png');
+// Háttér nélküli polip (átlátszó PNG) – a bejelentkezőben és a Flappy Octóban ezt használjuk, a kép teljes méretében
+const OCTO_SPRITE = require('./assets/octo.png');
+const OCTO_SPRITE_SRC = Image.resolveAssetSource(OCTO_SPRITE) || { width: 66, height: 53 };
+const OCTO_SPRITE_RATIO = OCTO_SPRITE_SRC.height / OCTO_SPRITE_SRC.width;
 
 const REPOS = [
   { id: 'r1', owner: 'octogit-demo', name: 'demo-wallet', desc: 'A demo project', lang: 'JavaScript', stars: 3, forks: 0, updated: '12 perce', isPrivate: false, scope: ['mine'] },
@@ -1046,6 +1052,58 @@ function PullIndicator({ pull, out, spin, top = 0 }) {
   );
 }
 
+// Indításkori „token keresése” képernyő: pulzáló polip + forgó gyűrű + felirat, hogy látszódjon, mi történik
+function BootLoader({ label }) {
+  const rot = useRef(new Animated.Value(0)).current;
+  const beat = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const spin = Animated.loop(Animated.timing(rot, { toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: true }));
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(beat, { toValue: 1, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(beat, { toValue: 0, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ])
+    );
+    spin.start();
+    pulse.start();
+    return () => {
+      spin.stop();
+      pulse.stop();
+    };
+  }, [rot, beat]);
+  const D = 96;
+  const R = 44;
+  const C2 = 2 * Math.PI * R;
+  return (
+    <View style={{ alignItems: 'center' }}>
+      <View style={{ width: D, height: D, alignItems: 'center', justifyContent: 'center' }}>
+        <Animated.View
+          style={{ position: 'absolute', transform: [{ rotate: rot.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }}
+        >
+          <Svg width={D} height={D} viewBox={`0 0 ${D} ${D}`}>
+            <Circle cx={D / 2} cy={D / 2} r={R} stroke="rgba(255,255,255,0.1)" strokeWidth={3} fill="none" />
+            <Circle
+              cx={D / 2}
+              cy={D / 2}
+              r={R}
+              stroke={PULL_GREEN}
+              strokeWidth={3}
+              strokeLinecap="round"
+              fill="none"
+              strokeDasharray={`${C2 * 0.3} ${C2}`}
+              transform={`rotate(-90 ${D / 2} ${D / 2})`}
+            />
+          </Svg>
+        </Animated.View>
+        <Animated.View style={{ transform: [{ scale: beat.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1.06] }) }] }}>
+          <Image source={OCTO_SPRITE} style={{ width: 52, height: Math.round(52 * OCTO_SPRITE_RATIO) }} resizeMode="contain" />
+        </Animated.View>
+      </View>
+      <Text style={{ color: C.soft, fontSize: 14, marginTop: 18 }}>{label}</Text>
+    </View>
+  );
+}
+
 const PullScroll = React.forwardRef(function PullScroll({ refreshing, onRefresh, onScroll, children, style, pullDisabled, chipInset = 14, topInset = 0, ...rest }, ref) {
   const ios = Platform.OS === 'ios';
   const pull = useRef(new Animated.Value(0)).current;
@@ -1293,6 +1351,7 @@ const Header = React.memo(function Header({
   onAdd,
   user,
   updateAvail,
+  boardNew,
   updateBanner,
   updateExpanded,
   onUpdatePress,
@@ -1475,7 +1534,7 @@ const Header = React.memo(function Header({
         ) : (
           <Text style={styles.avatarText}>{((user && user.name) || '?')[0].toUpperCase()}</Text>
         )}
-        {!!updateAvail && <View pointerEvents="none" style={styles.avatarDot} />}
+        {(!!updateAvail || !!boardNew) && <View pointerEvents="none" style={styles.avatarDot} />}
       </Btn>
 
       <View style={[styles.headerTitleBox, showPill && { minWidth: 92 }]}>
@@ -3833,7 +3892,7 @@ const ACCOUNT_MENU = [
   { key: 'logout', label: 'Kilépés', icon: 'log-out-outline' },
 ];
 
-function ProfileModal({ visible, onClose, onLogout, onMenu, user, updateAvail, children }) {
+function ProfileModal({ visible, onClose, onLogout, onMenu, user, updateAvail, boardNew, children }) {
   return (
     <Modal
       visible={visible}
@@ -3900,6 +3959,7 @@ function ProfileModal({ visible, onClose, onLogout, onMenu, user, updateAvail, c
                   <Ionicons name={m.icon} size={20} color={ic(m.icon)} />
                   <Text style={styles.menuLabel}>{tr(m.label)}</Text>
                   {m.key === 'update' && !!updateAvail && <View style={styles.menuDot} />}
+                  {m.key === 'board' && !!boardNew && <View style={styles.menuDot} />}
                   <Ionicons name="chevron-forward" size={18} color={C.muted} />
                 </Btn>
               </View>
@@ -6522,12 +6582,97 @@ function TMd({ text, ctx }) {
   );
 }
 
+function useTextHistory(text, setText) {
+  const s = useRef(null);
+  if (!s.current) s.current = { past: [], last: text, base: text, skip: false, t: 0 };
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const h = s.current;
+    if (text === h.last) return;
+    if (h.skip) {
+      h.skip = false;
+      h.last = text;
+      bump((n) => n + 1);
+      return;
+    }
+    const now = Date.now();
+    if (!h.past.length || now - h.t > 700) {
+      h.past.push(h.last);
+      if (h.past.length > 300) h.past.shift();
+    }
+    h.last = text;
+    h.t = now;
+    bump((n) => n + 1);
+  }, [text]);
+  const h = s.current;
+  return {
+    canUndo: h.past.length > 0 && h.past[h.past.length - 1] !== undefined,
+    canRevert: text !== h.base,
+    mark: () => {
+      s.current.t = 0;
+    },
+    reset: (v) => {
+      Object.assign(s.current, { past: [], last: v, base: v, skip: false, t: 0 });
+      bump((n) => n + 1);
+    },
+    undo: () => {
+      const c = s.current;
+      let prev;
+      while (c.past.length) {
+        prev = c.past.pop();
+        if (prev !== c.last) break;
+        prev = undefined;
+      }
+      if (prev === undefined) {
+        bump((n) => n + 1);
+        return;
+      }
+      c.skip = true;
+      c.t = 0;
+      setText(prev);
+      bump((n) => n + 1);
+    },
+    revertAll: () => {
+      const c = s.current;
+      if (c.last === c.base) return;
+      if (c.past[c.past.length - 1] !== c.last) c.past.push(c.last);
+      c.skip = true;
+      c.t = 0;
+      setText(c.base);
+      bump((n) => n + 1);
+    },
+  };
+}
+
+function HistoryBtns({ h }) {
+  if (!h) return null;
+  return (
+    <View style={{ flexDirection: 'row', gap: 8 }}>
+      <Btn
+        style={[styles.roundBtn, !h.canUndo && { opacity: 0.35 }]}
+        onPress={h.canUndo ? h.undo : undefined}
+        accessibilityLabel={tr('Visszavonás')}
+      >
+        <Ionicons name="arrow-undo-outline" size={19} color={ic('arrow-undo-outline')} />
+      </Btn>
+      <Btn
+        style={[styles.roundBtn, !h.canRevert && { opacity: 0.35 }]}
+        onPress={h.canRevert ? h.revertAll : undefined}
+        accessibilityLabel={tr('Módosítások visszavonása')}
+      >
+        <Ionicons name="refresh-outline" size={19} color={ic('refresh-outline')} />
+      </Btn>
+    </View>
+  );
+}
+
 function useMdEditor(initial) {
   const [text, setText] = useState(initial || '');
   const [sel, setSel] = useState({ start: 0, end: 0 });
   const [forceSel, setForceSel] = useState(null);
   const ref = useRef(null);
   const alive = useRef(true);
+  const hist = useTextHistory(text, setText);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -6535,6 +6680,7 @@ function useMdEditor(initial) {
     };
   }, []);
   const fmt = (k) => {
+    hist.mark();
     const r = applyMdFormat(text, sel, k);
     setText(r.text);
     setSel({ start: r.start, end: r.end });
@@ -6542,7 +6688,7 @@ function useMdEditor(initial) {
     setTimeout(() => alive.current && setForceSel(null), 200);
     if (ref.current && ref.current.focus) ref.current.focus();
   };
-  return { text, setText, sel, setSel, forceSel, fmt, ref };
+  return { text, setText, sel, setSel, forceSel, fmt, ref, hist };
 }
 
 function MdEditor({ ed, placeholder, minHeight, ctx, autoFocus }) {
@@ -6591,7 +6737,7 @@ function MdEditor({ ed, placeholder, minHeight, ctx, autoFocus }) {
   );
 }
 
-function FormShell({ overline, title, onClose, children }) {
+function FormShell({ overline, title, onClose, children, headerRight }) {
   const drag = useSheetDrag(onClose);
   return (
     <Modal animationType="slide" transparent onRequestClose={onClose} statusBarTranslucent>
@@ -6605,6 +6751,7 @@ function FormShell({ overline, title, onClose, children }) {
             <Text style={styles.repoOver} numberOfLines={1}>{overline}</Text>
             <Text style={styles.repoTitle} numberOfLines={1}>{tr(title)}</Text>
           </View>
+          {headerRight}
         </View>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView contentContainerStyle={styles.repoBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -6924,7 +7071,7 @@ function ThreadComposer({ kind, owner, name, token, info, canPush, ctx, onClose,
   );
 
   return (
-    <FormShell overline={`${owner}/${name}`} title={isPr ? 'Új pull request' : 'Új issue'} onClose={close}>
+    <FormShell overline={`${owner}/${name}`} title={isPr ? 'Új pull request' : 'Új issue'} onClose={close} headerRight={<HistoryBtns h={ed.hist} />}>
       {isPr && (
         <View>
           <Text style={styles.editLabel}>{tr('Cél ág (base)')}</Text>
@@ -7143,7 +7290,7 @@ function ThreadEditor({ cfg, owner, name, number, token, issue, isPr, canToggle,
     : 'Lezárás';
 
   return (
-    <FormShell overline={`${owner}/${name}  #${number}`} title={heading} onClose={close}>
+    <FormShell overline={`${owner}/${name}  #${number}`} title={heading} onClose={close} headerRight={<HistoryBtns h={ed.hist} />}>
       {mode === 'edit-issue' && (
         <View>
           <Text style={styles.editLabel}>{tr('Cím')}</Text>
@@ -8390,6 +8537,9 @@ function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, branch, di
   const [sel, setSel] = useState({ start: 0, end: 0 });
   const [forceSel, setForceSel] = useState(null);
   const notesRef = useRef(null);
+  const histNotes = useTextHistory(notes, setNotes);
+  const histContent = useTextHistory(content, setContent);
+  const hist = kind === 'release' ? histNotes : kind === 'file' ? histContent : null;
   const assetsChanged = useRef(false);
   const [tags, setTags] = useState([]);
   const [busy, setBusy] = useState('');
@@ -8660,6 +8810,7 @@ function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, branch, di
           const ins = `${pre1 && !pre1.endsWith('\n\n') ? (pre1.endsWith('\n') ? '\n' : '\n\n') : ''}${md}${post1 && !post1.startsWith('\n') ? '\n\n' : ''}`;
           const nt = pre1 + ins + post1;
           const caret = pre1.length + ins.length;
+          histNotes.mark();
           setNotes(nt);
           setSel({ start: caret, end: caret });
           setForceSel({ start: caret, end: caret });
@@ -8753,7 +8904,10 @@ function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, branch, di
       });
       if (!alive.current) return;
       if (r && r.name && !title.trim()) setTitle(r.name);
-      if (r && r.body) setNotes(r.body);
+      if (r && r.body) {
+        histNotes.mark();
+        setNotes(r.body);
+      }
     } catch (e) {
       if (alive.current) setErr('Nem sikerült a jegyzetek generálása.');
     } finally {
@@ -8814,6 +8968,7 @@ function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, branch, di
   };
 
   const applyFormat = (k) => {
+    histNotes.mark();
     const r = applyMdFormat(notes, sel, k);
     setNotes(r.text);
     setSel({ start: r.start, end: r.end });
@@ -9016,6 +9171,7 @@ function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, branch, di
             <Text style={styles.repoOver} numberOfLines={1}>{`${owner}/${name}${dir ? `/${dir}` : ''}`}</Text>
             <Text style={styles.repoTitle} numberOfLines={1}>{tr(heading)}</Text>
           </View>
+          {hist && <HistoryBtns h={hist} />}
         </View>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView contentContainerStyle={styles.repoBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -9483,6 +9639,7 @@ function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fromOwner 
   const [rawView, setRawView] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const draftHist = useTextHistory(draft, setDraft);
   const [commitMsg, setCommitMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState('');
@@ -9787,6 +9944,7 @@ function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fromOwner 
   const showPlus = (!!token || demoWrite) && (relView ? canPush : true);
 
   const applyEditFormat = (k) => {
+    draftHist.mark();
     const r = applyMdFormat(draft, editSel, k);
     setDraft(r.text);
     setEditSel({ start: r.start, end: r.end });
@@ -9796,6 +9954,7 @@ function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fromOwner 
   };
 
   const beginEdit = (f) => {
+    draftHist.reset(f.text || '');
     setDraft(f.text || '');
     setEditSel({ start: 0, end: 0 });
     setCommitMsg(`Update ${f.name}`);
@@ -10035,13 +10194,16 @@ function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fromOwner 
             <Text style={styles.repoTitle} numberOfLines={1}>{title}</Text>
           </View>
           {editing ? (
-            <Btn style={[styles.roundBtn, saving && { opacity: 0.5 }]} onPress={save}>
-              {saving ? (
-                <ActivityIndicator size="small" color={C.muted} />
-              ) : (
-                <Ionicons name="checkmark" size={21} color={ic('checkmark')} />
-              )}
-            </Btn>
+            <>
+              <HistoryBtns h={draftHist} />
+              <Btn style={[styles.roundBtn, saving && { opacity: 0.5 }]} onPress={save}>
+                {saving ? (
+                  <ActivityIndicator size="small" color={C.muted} />
+                ) : (
+                  <Ionicons name="checkmark" size={21} color={ic('checkmark')} />
+                )}
+              </Btn>
+            </>
           ) : (
             <>
               {canEditFile && (
@@ -11207,7 +11369,7 @@ function octoDims(W, H) {
   const PH = H - GH;
   const u = octoClamp(PH / 640, 0.75, 1.5);
   const size = Math.round(62 * u);
-  const lh = Math.round(size * 53 / 66);
+  const lh = Math.round(size * OCTO_SPRITE_RATIO);
   return {
     W,
     H,
@@ -12056,7 +12218,7 @@ function OctoGame({ visible, onClose, token }) {
               transform: [{ translateX: d.ox - d.size / 2 }, { translateY: s.y - d.lh / 2 }, { rotate: `${s.rot}deg` }],
             }}
           >
-            <Image source={OCTOGIT_LOGO} style={{ width: d.size, height: d.lh }} resizeMode="contain" />
+            <Image source={OCTO_SPRITE} style={{ width: d.size, height: d.lh }} resizeMode="contain" />
           </View>
           {fg}
         </Animated.View>
@@ -12722,6 +12884,42 @@ const BOARD_REPO_PATH = `/repos/${BOARD_OWNER}/${BOARD_REPO}`;
 const BOARD_PATH = `${BOARD_REPO_PATH}/contents/${BOARD_FILE}?ref=${BOARD_BRANCH}`;
 const BOARD_PUT = `${BOARD_REPO_PATH}/contents/${BOARD_FILE}`;
 
+const BOARD_SEEN_FILE = FS && FS.documentDirectory ? `${FS.documentDirectory}octogit_board_seen.json` : null;
+async function loadBoardSeen() {
+  if (!BOARD_SEEN_FILE) return 0;
+  try {
+    const info = await FS.getInfoAsync(BOARD_SEEN_FILE);
+    if (!info.exists) return 0;
+    const v = JSON.parse(await FS.readAsStringAsync(BOARD_SEEN_FILE));
+    return typeof v === 'number' && isFinite(v) ? v : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+function saveBoardSeen(ts) {
+  if (!BOARD_SEEN_FILE) return;
+  FS.writeAsStringAsync(BOARD_SEEN_FILE, JSON.stringify(Number(ts) || 0)).catch(() => {});
+}
+function boardNewestTs(list) {
+  let m = 0;
+  (list || []).forEach((p) => {
+    if (!p || !p.title) return;
+    const t = Date.parse(p.date);
+    if (isFinite(t) && t > m) m = t;
+  });
+  return m;
+}
+async function fetchBoardNewest(token) {
+  try {
+    const raw = await ghGet(BOARD_PATH, token, true);
+    const j = JSON.parse(String(raw || '[]'));
+    return boardNewestTs(Array.isArray(j) ? j : []);
+  } catch (e) {
+    if (e && e.status === 404) return 0;
+    return null;
+  }
+}
+
 let DEV_BOARD = [
   { id: 'dev-1', title: 'Üdv az üzenőfalon!', body: 'Ez egy **teszt** bejegyzés a fejlesztői módból.', date: new Date().toISOString() },
 ];
@@ -12781,7 +12979,7 @@ function BoardReactions({ list, canReact, me, onToggle }) {
   );
 }
 
-function BoardScreen({ visible, onClose, token, user }) {
+function BoardScreen({ visible, onClose, token, user, onSeen }) {
   useLang();
   const devMode = __DEV__ && !token;
   const isOwner = devMode || (!!user && String(user.login || '').toLowerCase() === BOARD_OWNER);
@@ -12792,6 +12990,8 @@ function BoardScreen({ visible, onClose, token, user }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState('');
+  const [editId, setEditId] = useState(null);
+  const editRef = useRef(null);
   const [reacts, setReacts] = useState({});
   const reactSeq = useRef(0);
   const ensuring = useRef(false);
@@ -12901,8 +13101,19 @@ function BoardScreen({ visible, onClose, token, user }) {
     if (!visible) return;
     setComposing(false);
     setFormErr('');
+    if (editRef.current) {
+      editRef.current = null;
+      setEditId(null);
+      setTitle('');
+      setText('');
+    }
     load();
   }, [visible, load]);
+
+  useEffect(() => {
+    if (!visible || !posts || devMode || !onSeen) return;
+    onSeen(boardNewestTs(posts));
+  }, [visible, posts, devMode, onSeen]);
 
   useEffect(() => {
     if (!visible || !isOwner || devMode || !token || !posts || ensuring.current) return;
@@ -12914,13 +13125,25 @@ function BoardScreen({ visible, onClose, token, user }) {
         const sha = await boardHeadSha(token);
         const map = {};
         for (const p of missing) map[p.id] = await boardMakeAnchor(token, p, sha);
-        if (p.rx && p.rx.issue && p.rx.comment) ghDelete(`${BOARD_REPO_PATH}/issues/comments/${p.rx.comment}`, token).catch(() => {});
         const next = await saveWith((cur) => cur.map((x) => (map[x.id] && !(x.rx && x.rx.commit) ? { ...x, rx: map[x.id] } : x)), 'Üzenőfal: reakciók');
         if (alive.current) setPosts(next.filter((p) => p && p.title));
+        missing.forEach((p) => {
+          if (p.rx && p.rx.issue && p.rx.comment) {
+            ghDelete(`${BOARD_REPO_PATH}/issues/comments/${p.rx.comment}`, token).catch(() => {});
+          }
+        });
       } catch (e) {}
       ensuring.current = false;
     })();
   }, [visible, posts]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const reactFail = (e) => {
+    const st = e && e.status ? ` (${e.status})` : '';
+    appAlert(
+      T2('Nem sikerült a reakció', 'Could not react'),
+      `${T2('Próbáld újra később.', 'Please try again later.')}${st}`
+    );
+  };
 
   const toggleReact = async (p, k) => {
     const key = `${p.id}|${k}`;
@@ -12942,6 +13165,7 @@ function BoardScreen({ visible, onClose, token, user }) {
             await ghDelete(`${boardRxBase(p)}/reactions/${mineR.id}`, token);
           } catch (e) {
             setList((l) => l.concat(mineR));
+            reactFail(e);
           }
         }
       } else {
@@ -12953,6 +13177,7 @@ function BoardScreen({ visible, onClose, token, user }) {
             setList((l) => l.map((r) => (r === tmp ? { ...tmp, id: res.id } : r)));
           } catch (e) {
             setList((l) => l.filter((r) => r !== tmp));
+            reactFail(e);
           }
         }
       }
@@ -12961,7 +13186,32 @@ function BoardScreen({ visible, onClose, token, user }) {
     }
   };
 
+  const closeCompose = () => {
+    if (editRef.current) {
+      editRef.current = null;
+      setEditId(null);
+      setTitle('');
+      setText('');
+    }
+    setComposing(false);
+    setFormErr('');
+  };
+  const toggleCompose = () => {
+    if (composing) closeCompose();
+    else setComposing(true);
+  };
+  const startEdit = (p) => {
+    if (!isOwner) return;
+    editRef.current = p.id;
+    setEditId(p.id);
+    setTitle(String(p.title || ''));
+    setText(String(p.body || ''));
+    setFormErr('');
+    setComposing(true);
+  };
+
   const publish = async () => {
+    if (!isOwner) return;
     const t = title.trim();
     if (!t) {
       setFormErr('Adj címet a bejegyzésnek.');
@@ -12969,6 +13219,38 @@ function BoardScreen({ visible, onClose, token, user }) {
     }
     setBusy(true);
     setFormErr('');
+    if (editRef.current) {
+      const id = editRef.current;
+      try {
+        const next = await saveWith(
+          (cur) => {
+            if (!cur.some((x) => x && x.id === id)) {
+              const g = new Error('gone');
+              g.gone = true;
+              throw g;
+            }
+            return cur.map((x) => (x && x.id === id ? { ...x, title: t, body: text.trim(), edited: new Date().toISOString() } : x));
+          },
+          `Üzenőfal szerkesztés: ${t}`
+        );
+        setPosts(next);
+        editRef.current = null;
+        setEditId(null);
+        setTitle('');
+        setText('');
+        setComposing(false);
+      } catch (e) {
+        setFormErr(
+          e && e.gone
+            ? 'Ez a bejegyzés már nem létezik.'
+            : e && (e.status === 404 || e.status === 403)
+            ? 'Nincs jogosultságod ide írni.'
+            : 'Nem sikerült menteni.'
+        );
+      }
+      setBusy(false);
+      return;
+    }
     try {
       const post = { id: String(Date.now()), title: t, body: text.trim(), date: new Date().toISOString() };
       if (!devMode) {
@@ -13015,7 +13297,7 @@ function BoardScreen({ visible, onClose, token, user }) {
       right={
         isOwner ? (
           <View style={[styles.setTopBtn, { minWidth: 92, alignItems: 'flex-end' }]}>
-            <Btn style={styles.roundBtn} onPress={() => setComposing((v) => !v)}>
+            <Btn style={styles.roundBtn} onPress={toggleCompose}>
               <Ionicons name={composing ? 'close' : 'add'} size={20} color={ic(composing ? 'close' : 'add')} />
             </Btn>
           </View>
@@ -13034,7 +13316,7 @@ function BoardScreen({ visible, onClose, token, user }) {
               {busy ? (
                 <ActivityIndicator size="small" color={C.soft} />
               ) : (
-                <Text style={[styles.setLabel, { flex: 1, width: undefined, color: C.text, fontWeight: '700' }]}>{T2('Közzététel', 'Publish')}</Text>
+                <Text style={[styles.setLabel, { flex: 1, width: undefined, color: C.text, fontWeight: '700' }]}>{editId ? T2('Mentés', 'Save') : T2('Közzététel', 'Publish')}</Text>
               )}
             </Btn>
           </SetGroup>
@@ -13052,12 +13334,17 @@ function BoardScreen({ visible, onClose, token, user }) {
             <View style={styles.rowCenter}>
               <Text style={[styles.sheetTitle, { flex: 1, marginTop: 0 }]}>{p.title}</Text>
               {isOwner && (
+                <Btn style={[styles.miniBtn, { marginRight: 6 }]} onPress={() => startEdit(p)}>
+                  <Ionicons name="create-outline" size={16} color={ic('create-outline')} />
+                </Btn>
+              )}
+              {isOwner && (
                 <Btn style={styles.miniBtn} onPress={() => remove(p)}>
                   <Ionicons name="close" size={16} color={ic('close')} />
                 </Btn>
               )}
             </View>
-            <Text style={styles.sheetMeta}>{tr(agoStr(p.date))}</Text>
+            <Text style={styles.sheetMeta}>{tr(agoStr(p.date))}{p.edited ? ` · ${T2('szerkesztve', 'edited')}` : ''}</Text>
             {!!(p.body && p.body.trim()) && (
               <View style={{ marginTop: 10 }}>
                 <MiniMd text={String(p.body).slice(0, 20000)} ctx={ctx} />
@@ -13548,6 +13835,50 @@ function MainApp({ token, onLogout }) {
       sub.remove();
     };
   }, []);
+  const [boardNewest, setBoardNewest] = useState(0);
+  const [boardSeen, setBoardSeen] = useState(null);
+  const boardSeenRef = useRef(0);
+  useEffect(() => {
+    let alive = true;
+    loadBoardSeen().then((v) => {
+      if (!alive) return;
+      boardSeenRef.current = Math.max(boardSeenRef.current, v);
+      setBoardSeen(boardSeenRef.current);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!token) return undefined;
+    let dead = false;
+    const run = async () => {
+      const t = await fetchBoardNewest(token);
+      if (!dead && t !== null) setBoardNewest((cur) => (t > cur ? t : cur));
+    };
+    run();
+    const iv = setInterval(() => {
+      if (AppState.currentState === 'active') run();
+    }, 10 * 60000);
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') run();
+    });
+    return () => {
+      dead = true;
+      clearInterval(iv);
+      sub.remove();
+    };
+  }, [token]);
+  const boardNew = !!token && boardSeen !== null && boardNewest > boardSeen;
+  const markBoardSeen = useCallback((ts) => {
+    if (!ts) return;
+    if (ts > boardSeenRef.current) {
+      boardSeenRef.current = ts;
+      saveBoardSeen(ts);
+      setBoardSeen(ts);
+    }
+    setBoardNewest((cur) => (ts > cur ? ts : cur));
+  }, []);
   const [ota, setOta] = useState(null);
   const [otaChecking, setOtaChecking] = useState(false);
   const [otaCheckedAt, setOtaCheckedAt] = useState(null);
@@ -13937,6 +14268,7 @@ function MainApp({ token, onLogout }) {
         onAdd={openNewRepo}
         user={user}
         updateAvail={updateAvail}
+        boardNew={boardNew}
         updateBanner={updateBanner}
         updateExpanded={bannerExpanded}
         onUpdatePress={openUpdateScreen}
@@ -14038,6 +14370,7 @@ function MainApp({ token, onLogout }) {
         onLogout={onLogout}
         onMenu={handleMenu}
         updateAvail={updateAvail}
+        boardNew={boardNew}
       >
         <ListSheet data={listSheet} onClose={() => setListSheet(null)} />
         <AboutScreen
@@ -14069,6 +14402,7 @@ function MainApp({ token, onLogout }) {
           visible={boardOpen}
           token={token}
           user={user}
+          onSeen={markBoardSeen}
           onClose={() => setBoardOpen(false)}
         />
         <SettingsScreen
@@ -14250,7 +14584,7 @@ function LoginScreen({ onLoggedIn }) {
             lay.current.logoH = e.nativeEvent.layout.height;
           }}
         >
-          <Image source={OCTOGIT_LOGO} style={styles.loginLogoImg} resizeMode="contain" />
+          <Image source={OCTO_SPRITE} style={styles.loginLogoImg} resizeMode="contain" />
         </Animated.View>
         <Animated.View style={{ opacity: fade, alignItems: 'center' }}>
           <Text style={styles.loginTitle}>{tr('Üdv!')}</Text>
@@ -14414,7 +14748,7 @@ function AppRoot() {
   if (status === 'loading') {
     screen = (
       <View style={[styles.container, { alignItems: 'center', justifyContent: 'center' }]}>
-        <ActivityIndicator color={C.muted} />
+        <BootLoader label={CUR_LANG === 'hu' ? 'Bejelentkezés keresése…' : 'Looking for your sign-in…'} />
       </View>
     );
   } else if (status === 'error') {
@@ -14467,7 +14801,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  loginLogoImg: { width: 66, height: 53 },
+  loginLogoImg: { width: 66, height: Math.round(66 * OCTO_SPRITE_RATIO) },
   loginTitle: { color: C.text, fontSize: 28, fontWeight: '800', marginTop: 24 },
   loginSub: {
     color: C.muted,

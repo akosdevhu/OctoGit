@@ -1,0 +1,4 @@
+- Logó megjelenésének javítása
+- Üzenőfal stabilizálása
+- Oldalfrissítés javítása
+- Szerkeszthető fájloknál (pl. README.md, kiadási jegyzetek) mostantól elérhető a visszavonás és a módosítások visszavonása

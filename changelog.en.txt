@@ -1,0 +1,4 @@
+- Fixed logo display
+- Stabilized the announcements board
+- Fixed page refresh
+- Added undo and revert all changes options when editing files (e.g., README.md, release notes, etc.)

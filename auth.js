@@ -23,7 +23,7 @@ const CLIENT_ID = 'Ov23ctnytQVkyv5t1D62';
 const SCOPES = ['repo', 'read:user', 'read:org', 'notifications'];
 
 // A backend címe (worker.js), csak az 1) módhoz kell
-const EXCHANGE_URL = 'https://octogit.gameproa42.workers.dev/exchange';
+const EXCHANGE_URL = 'https://octogit-login.octoleader.workers.dev/exchange';
 
 // Az app sémája: egyeznie kell az app.json "scheme" értékével
 // és a GitHub OAuth App "Authorization callback URL"-jével: octogit://auth
