@@ -41,9 +41,12 @@ Combining a refined interface with repository management, editing capabilities, 
 | Feature | Description |
 |:---|:---|
 | **Code & README Editing** | Edit repository files, update documentation, and upload assets directly from your device. |
-| **Release Management** | View, create, and manage repository releases from a dedicated interface. |
-| **OLED-Friendly Interface** | A clean dark interface designed for readability and comfortable mobile use. |
+| **Release Management** | View, create, and manage repository releases with image support from a dedicated interface. |
+| **OLED-Friendly Interface** | A clean dark interface enhanced with glass-style UI elements for readability and comfortable mobile use. |
 | **Repository Management** | Browse repositories, explore file structures, and access your GitHub content. |
+| **Explore** | Discover trending repositories and keep up with updates from followed projects. |
+| **Deep Linking** | Open official GitHub links directly in the app and stay informed with updater notifications.|
+| **OTA Updates** | Receive seamless Over-The-Air updates for quick fixes and minor improvements without full reinstalls. |
 
 ## Design Philosophy
 
@@ -53,32 +56,17 @@ OctoGit is built around three principles:
 - **Simplicity** — A clean interface and intuitive navigation keep the experience focused.
 - **Integration** — Repository management, notifications, and editing tools belong in one application.
 
-## Next Update — v0.4 Beta
-
-The next update focuses on improving the overall experience, expanding functionality, and refining the interface.
-
-- Explore feature
-- Image support for releases
-- Faster and smoother loading performance
-- Full settings management
-- Introduction of glass-style UI elements
-- In-app message board
-- Official GitHub link support
-- Push notifications
-- Updater notifications
-- OTA updates (only for small updates)
-
 ## Development Roadmap
 
 The following roadmap outlines the planned development of OctoGit.
 
 - [x] GitHub authentication and account overview
 - [x] Repository browser and file tree viewer
-- [ ] Direct file and README editor
-- [ ] File uploads and asset management
-- [ ] Quick-access Releases section
-- [ ] Gesture-based notification management
-- [ ] Repository pinning and management gestures
+- [x] Direct file and README editor
+- [x] File uploads and asset management
+- [x] Quick-access Releases section
+- [x] Gesture-based notification management
+- [x] Repository pinning and management gestures
 - [ ] Integrated TOTP authenticator
 - [x] Initial public release on GitHub and Orion Store
 
