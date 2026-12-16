@@ -2,6 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import Svg, { Defs, LinearGradient, Stop, Rect, Circle, Text as SvgText } from 'react-native-svg';
 import { sharedStyles } from '../styles/shared';
+import { DepthContext } from '../theme/motion';
 
 export const demoHue = (str) => {
   let h = 0;
@@ -27,19 +28,26 @@ export function DemoBanner({ owner, name }) {
   const c2 = hslHex((h + 45) % 360, 60, 11);
   const ac = hslHex((h + 20) % 360, 75, 62);
   const gid = `db${h}`;
+  const depthOn = React.useContext(DepthContext).on;
   return (
     <View style={[sharedStyles.feedBanner, { overflow: 'hidden' }]}>
       <Svg width="100%" height="100%" viewBox="0 0 640 320" preserveAspectRatio="xMidYMid slice">
-        <Defs>
-          <LinearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor={c1} />
-            <Stop offset="1" stopColor={c2} />
-          </LinearGradient>
-        </Defs>
-        <Rect x="0" y="0" width="640" height="320" fill={`url(#${gid})`} />
-        <Circle cx="540" cy="70" r="120" fill={ac} opacity="0.2" />
-        <Circle cx="610" cy="300" r="90" fill={ac} opacity="0.14" />
-        <Circle cx="70" cy="340" r="110" fill="#ffffff" opacity="0.06" />
+        {depthOn ? (
+          <>
+            <Defs>
+              <LinearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
+                <Stop offset="0" stopColor={c1} />
+                <Stop offset="1" stopColor={c2} />
+              </LinearGradient>
+            </Defs>
+            <Rect x="0" y="0" width="640" height="320" fill={`url(#${gid})`} />
+            <Circle cx="540" cy="70" r="120" fill={ac} opacity="0.2" />
+            <Circle cx="610" cy="300" r="90" fill={ac} opacity="0.14" />
+            <Circle cx="70" cy="340" r="110" fill="#ffffff" opacity="0.06" />
+          </>
+        ) : (
+          <Rect x="0" y="0" width="640" height="320" fill={c1} />
+        )}
         <SvgText x="40" y="150" fill="#ffffff" fontSize="44" fontWeight="800">{String(name || '')}</SvgText>
         <SvgText x="40" y="192" fill="#ffffff" opacity="0.7" fontSize="24">{String(owner || '')}</SvgText>
         <Rect x="40" y="224" width="64" height="6" rx="3" fill={ac} />

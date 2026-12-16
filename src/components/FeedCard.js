@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Image } from 'react-native';
+import { View, Text } from 'react-native';
+import { NetImage } from './ui/NetImage';
 import { BuiltBy } from './BuiltBy';
 import { DemoBanner } from './DemoBanner';
 import { GhAvatar } from './GhAvatar';
@@ -12,6 +13,8 @@ import { AText } from '../i18n/hooks';
 import { tr } from '../i18n/index';
 import { sharedStyles } from '../styles/shared';
 import { fmt } from '../utils/format';
+import { C } from '../theme/colors';
+import { themedStyles } from '../theme/theme';
 
 export const FeedCard = React.memo(function FeedCard({ item, starred, watched, delta, onToggleStar, onPress, onOwner, token }) {
   const avatarUri = item.avatar || avatarOf(item.owner);
@@ -25,8 +28,8 @@ export const FeedCard = React.memo(function FeedCard({ item, starred, watched, d
     <Btn style={sharedStyles.feedCard} onPress={() => onPress(item)} activeOpacity={0.85}>
       {!!item.demoArt && <DemoBanner owner={item.owner} name={item.name} />}
       {!!bannerUrl && !bannerBad && (
-        <Image
-          source={{ uri: bannerUrl }}
+        <NetImage
+          uri={bannerUrl}
           style={sharedStyles.feedBanner}
           resizeMode="cover"
           onError={() => setBannerBad(true)}
@@ -77,11 +80,11 @@ export const FeedCard = React.memo(function FeedCard({ item, starred, watched, d
   );
 });
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   topicRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
-  ghTitle: { flex: 1, color: '#4da3ff', fontSize: 17, fontWeight: '800', marginLeft: 10, marginRight: 10 },
+  ghTitle: { flex: 1, color: C.blue, fontSize: 17, fontWeight: '800', marginLeft: 10, marginRight: 10 },
   ghTopic: { backgroundColor: '#10233d', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
-  ghTopicText: { color: '#4da3ff', fontSize: 12, fontWeight: '600' },
+  ghTopicText: { color: C.blue, fontSize: 12, fontWeight: '600' },
   ghMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 14, marginTop: 12 },
   langDot: { width: 11, height: 11, borderRadius: 6 },
-});
+}));

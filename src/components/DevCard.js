@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { GhAvatar } from './GhAvatar';
 import { Btn } from './ui/Btn';
@@ -10,6 +10,7 @@ import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { fmt } from '../utils/format';
+import { themedStyles } from '../theme/theme';
 
 function DevCard({ dev, rank, onPress }) {
   return (
@@ -37,7 +38,7 @@ function DevCard({ dev, rank, onPress }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   feedOwner: { color: C.muted, fontSize: 13, flexShrink: 1 },
   devRank: { color: C.dim, fontSize: 14, fontWeight: '800', width: 24 },
-});
+}));

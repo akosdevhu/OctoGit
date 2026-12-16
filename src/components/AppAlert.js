@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, Modal, Alert } from 'react-native';
+import { View, Text, Modal, Alert } from 'react-native';
 import { Btn } from './ui/Btn';
 import { C, GLASS, SQ } from '../theme/colors';
+import { isM3, themedStyles } from '../theme/theme';
 
 let ALERT_HOST = null;
 
@@ -42,29 +43,43 @@ export function AppAlertHost() {
   };
   const buttons = cfg ? cfg.buttons : [];
   const cancelBtn = buttons.find((b) => b.style === 'cancel');
-  const row = buttons.length === 2;
+  const m3 = isM3('dialog');
+  const row = m3 || buttons.length === 2;
   return (
     <Modal visible={!!cfg} transparent animationType="fade" statusBarTranslucent onRequestClose={() => cfg && close(cancelBtn)}>
       <View style={styles.alertBack}>
         <View style={styles.alertCard}>
           {!!cfg && !!cfg.title && <Text style={styles.alertTitle}>{cfg.title}</Text>}
           {!!cfg && !!cfg.message && <Text style={styles.alertBody}>{cfg.message}</Text>}
-          <View style={[styles.alertBtns, row && { flexDirection: 'row' }]}>
+          <View style={[styles.alertBtns, row && { flexDirection: 'row' }, m3 && styles.alertBtnsM3]}>
             {buttons.map((b, i) => {
               const cancel = b.style === 'cancel';
               const destructive = b.style === 'destructive';
               return (
                 <Btn
                   key={i}
-                  style={[
-                    styles.alertBtn,
-                    row && { flex: 1 },
-                    { backgroundColor: destructive ? '#da3633' : cancel ? C.gray : C.btn },
-                    !cancel && !destructive && GLASS,
-                  ]}
+                  style={
+                    m3
+                      ? [styles.alertBtnM3]
+                      : [
+                          styles.alertBtn,
+                          row && { flex: 1 },
+                          { backgroundColor: destructive ? '#da3633' : cancel ? C.gray : C.btn },
+                          !cancel && !destructive && GLASS,
+                        ]
+                  }
                   onPress={() => close(b)}
                 >
-                  <Text style={[styles.alertBtnText, destructive && { color: '#fff' }]}>{b.text}</Text>
+                  <Text
+                    style={[
+                      styles.alertBtnText,
+                      m3 && styles.alertBtnTextM3,
+                      m3 && destructive && { color: C.red },
+                      !m3 && destructive && { color: '#fff' },
+                    ]}
+                  >
+                    {b.text}
+                  </Text>
                 </Btn>
               );
             })}
@@ -75,20 +90,24 @@ export function AppAlertHost() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   alertBack: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: 24 },
   alertCard: {
     width: '100%',
-    maxWidth: 340,
-    backgroundColor: C.card,
-    borderRadius: 22,
-    borderWidth: 1,
+    maxWidth: isM3('dialog') ? 312 : 340,
+    backgroundColor: isM3('dialog') ? C.gray : C.card,
+    borderRadius: isM3('dialog') ? 28 : 22,
+    borderWidth: isM3('dialog') ? 0 : 1,
     borderColor: C.gray,
-    padding: 20,
+    padding: isM3('dialog') ? 24 : 20,
   },
   alertTitle: { color: C.text, fontSize: 18, fontWeight: '700' },
   alertBody: { color: C.soft, fontSize: 14, lineHeight: 20, marginTop: 8 },
   alertBtns: { gap: 10, marginTop: 20 },
   alertBtn: { borderRadius: SQ, paddingVertical: 13, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
   alertBtnText: { color: C.text, fontWeight: '700', fontSize: 15 },
-});
+  // M3 dialógus: szöveges gombok jobbra, 40 dp magas pirula alakú hullámmal
+  alertBtnsM3: { justifyContent: 'flex-end', gap: 8, marginTop: 24 },
+  alertBtnM3: { minHeight: 40, paddingHorizontal: 12, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
+  alertBtnTextM3: { color: C.accent, fontWeight: '500', fontSize: 14, letterSpacing: 0.1 },
+}));

@@ -1,4 +1,8 @@
-- Logó megjelenésének javítása
-- Üzenőfal stabilizálása
-- Oldalfrissítés javítása
-- Szerkeszthető fájloknál (pl. README.md, kiadási jegyzetek) mostantól elérhető a visszavonás és a módosítások visszavonása
+- Material3 finomhangolások: szegélyek eltávolítása, navbar elszakítása a telefon navigációs sávjától, lekerkeítések finomhangolása
+- Sebesség növelés: animációk egyszerűítése, github.js optimalizálása
+- OctoWrapped: szebb kinézet, 
+- Biztonsági mentés: a nem GitHubon tárolt adatok mentésének lehtősége, visszaállítás fájlból
+
+v0.5.2: - forkolások listázása
+        - profilok és repók kattinthatősága mindenhol
+        - további javítások az esetleges visszjelzések alapján (visszajelzést mindig szívesen fogadok)

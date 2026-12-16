@@ -1,4 +1,5 @@
 import { GH_API } from '../config/constants';
+import { setLogoutReason, getStoredToken, hasRefreshToken, refreshAccessToken } from '../../auth';
 import { demoRoute } from './demo/demoRoutes';
 import { fmtDate } from '../utils/format';
 
@@ -23,6 +24,13 @@ export async function ghGet(path, token, raw) {
 
 export async function tokenReallyInvalid(token) {
   if (!token) return false;
+  // Ha közben már lecserélték a tokent (megújítás), akkor a régi elutasítása nem számít
+  try {
+    const cur = await getStoredToken();
+    if (cur && cur !== token) return false;
+  } catch (e) {}
+  let last = '';
+  let refreshNote = '';
   for (let i = 0; i < 3; i++) {
     try {
       const res = await fetch(GH_API + '/user', {
@@ -36,12 +44,22 @@ export async function tokenReallyInvalid(token) {
       } catch (e) {
         return false;
       }
+      last = `${res.status} ${msg}`;
       if (!/bad credentials/i.test(msg)) return false;
     } catch (e) {
       return false;
     }
+    // Lejárt access token: ha van refresh token, megújítjuk a kijelentkeztetés helyett
+    if (i === 0 && (await hasRefreshToken())) {
+      const r = await refreshAccessToken();
+      if (r.ok || r.retry) return false;
+      refreshNote = ` | megújítás sikertelen: ${r.reason}`;
+      break;
+    }
     if (i < 2) await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
   }
+  // Debug: a kijelentkeztetés okának elmentése (a login képernyőn megjelenik)
+  await setLogoutReason(`GitHub elutasította (${last})${refreshNote}, token vége: ...${token.slice(-4)}`);
   return true;
 }
 

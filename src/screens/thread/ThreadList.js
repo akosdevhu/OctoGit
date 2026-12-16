@@ -11,6 +11,7 @@ import { C } from '../../theme/colors';
 import { ic } from '../../theme/icons';
 import { errText } from '../../utils/errors';
 import { agoStr } from '../../utils/format';
+import { isDemoRepo } from '../../services/demo/demoData';
 
 export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
   const isPr = kind === 'pr';
@@ -59,7 +60,7 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
             <Text style={sharedStyles.repoOver} numberOfLines={1}>{`${owner}/${name}`}</Text>
             <Text style={sharedStyles.repoTitle} numberOfLines={1}>{isPr ? 'Pull requests' : 'Issues'}</Text>
           </View>
-          {!!token && (
+          {(!!token || (!isPr && isDemoRepo(owner, name))) && (
             <Btn style={sharedStyles.roundBtn} onPress={onNew}>
               <Ionicons name="add" size={22} color={ic('add')} />
             </Btn>
@@ -79,13 +80,13 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
             const merged = !!(it.pull_request && it.pull_request.merged_at);
             const s = isPr
               ? merged
-                ? { icon: 'git-merge-outline', color: '#b388ff' }
+                ? { icon: 'git-merge-outline', color: C.purple }
                 : it.state === 'closed'
-                ? { icon: 'git-pull-request-outline', color: '#ff6b6b' }
-                : { icon: 'git-pull-request-outline', color: it.draft ? '#8a8a8a' : '#4ade80' }
+                ? { icon: 'git-pull-request-outline', color: C.red }
+                : { icon: 'git-pull-request-outline', color: it.draft ? '#8a8a8a' : C.green }
               : it.state === 'closed'
-              ? { icon: 'checkmark-circle-outline', color: '#b388ff' }
-              : { icon: 'alert-circle-outline', color: '#4ade80' };
+              ? { icon: 'checkmark-circle-outline', color: C.purple }
+              : { icon: 'alert-circle-outline', color: C.green };
             return (
               <Btn key={it.id} style={sharedStyles.card} onPress={() => setOpen(it.number)}>
                 <View style={sharedStyles.cardIcon}>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from './ui/Btn';
 import { MetaItem } from './ui/MetaItem';
@@ -9,6 +9,7 @@ import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { fmt } from '../utils/format';
+import { themedStyles } from '../theme/theme';
 
 export function RepoCard({ repo, onPress, flush }) {
   return (
@@ -42,6 +43,6 @@ export function RepoCard({ repo, onPress, flush }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   cardDesc: { color: C.soft, fontSize: 13, marginTop: 4, lineHeight: 18 },
-});
+}));

@@ -7,6 +7,7 @@ import { tr } from '../../i18n/index';
 import { FormShell } from './ThreadParts';
 import { useMe } from './shared';
 import { ghSend } from '../../services/githubApi';
+import { bumpWrapped } from '../../storage/wrapped';
 import { sharedStyles } from '../../styles/shared';
 import { C } from '../../theme/colors';
 import { withDetail } from '../../utils/errors';
@@ -62,6 +63,7 @@ export function ThreadEditor({ cfg, owner, name, number, token, issue, isPr, can
         if (body && !posted.current) {
           await ghSend('POST', `${base}/issues/${number}/comments`, token, { body: ed.text });
           posted.current = true;
+          bumpWrapped('comments', `${owner}/${name}`);
         }
         if (toggle) {
           await ghSend(

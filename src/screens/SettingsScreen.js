@@ -1,6 +1,8 @@
 import React from 'react';
-import { View, Text, ScrollView, StyleSheet, StatusBar, Platform, Modal, Image } from 'react-native';
+import { View, Text, ScrollView, StatusBar, Platform, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { AppearanceSheet } from '../components/AppearanceSheet';
+import { KitPicker } from '../components/KitPicker';
 import { SetGroup } from '../components/SettingsParts';
 import { Btn } from '../components/ui/Btn';
 import { FluidSwitch } from '../components/ui/FluidSwitch';
@@ -9,19 +11,18 @@ import { T2, tr, useLang } from '../i18n/index';
 import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
-import { DepthContext, FluidContext } from '../theme/motion';
 import { LinksPrefContext, openExternal } from '../utils/links';
 
-export function SettingsScreen({ visible, onClose, user }) {
+export function SettingsScreen({ visible, onClose }) {
   useLang();
-  const depth = React.useContext(DepthContext);
-  const fluid = React.useContext(FluidContext);
   const links = React.useContext(LinksPrefContext);
+  const [lookOpen, setLookOpen] = React.useState(false);
   return (
     <Modal
       visible={visible}
       animationType="slide"
       presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : undefined}
+      transparent={Platform.OS !== 'ios'}
       onRequestClose={onClose}
       statusBarTranslucent
     >
@@ -37,55 +38,17 @@ export function SettingsScreen({ visible, onClose, user }) {
         </View>
 
         <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: 48 }}>
-          {!!user && (
-            <View style={styles.setAccount}>
-              {user.avatar ? (
-                <Image source={{ uri: user.avatar }} style={styles.setAvatar} />
-              ) : (
-                <View style={[styles.setAvatar, { alignItems: 'center', justifyContent: 'center' }]}>
-                  <Text style={styles.setAvatarText}>{((user.name || user.login || '?')[0] || '?').toUpperCase()}</Text>
-                </View>
-              )}
-              <Text style={styles.setAccName} numberOfLines={1}>{user.name || user.login}</Text>
-              {!!user.login && <Text style={styles.setAccLogin} numberOfLines={1}>@{user.login}</Text>}
-            </View>
-          )}
-
-          <View style={{ flex: 1 }} />
+          <KitPicker onCustomize={() => setLookOpen(true)} />
 
           <SetGroup
             footer={T2(
-              'Bekapcsolva a telefonon megnyomott github.com linkek az OctoGitben nyílnak meg. Kikapcsolva a böngészőben.',
-              'When on, github.com links you tap on your phone open in OctoGit. When off, they open in your browser.'
+              'A kapcsoló megnyitja az app rendszerbeállításait. Ott a „Megnyitás alapértelmezetten” → „Link hozzáadása” alatt add hozzá a github.com-ot. Bekapcsolva a github.com linkek az OctoGitben nyílnak meg, kikapcsolva a böngészőben.',
+              'The switch opens the system settings of the app. There, go to "Open by default" → "Add link" and add github.com. On: github.com links open in OctoGit. Off: in your browser.'
             )}
           >
             <View style={sharedStyles.setRow}>
               <Text style={[sharedStyles.setLabel, { flex: 1, width: undefined, color: C.text }]}>{T2('GitHub-linkek az appban', 'Open GitHub links in the app')}</Text>
-              <FluidSwitch value={links.on} onValueChange={links.set} trackColor={{ false: C.grayHi, true: '#4ade80' }} thumbColor={C.text} />
-            </View>
-          </SetGroup>
-
-          <SetGroup
-            footer={T2(
-              'Kikapcsolva a gombokon nincs árnyék és üvegfény, laposabb lesz a felület.',
-              'When off, buttons have no shadow or glass sheen, for a flatter look.'
-            )}
-          >
-            <View style={sharedStyles.setRow}>
-              <Text style={[sharedStyles.setLabel, { flex: 1, width: undefined, color: C.text }]}>{T2('Mélységhatás', 'Depth effect')}</Text>
-              <FluidSwitch value={depth.on} onValueChange={depth.set} trackColor={{ false: C.grayHi, true: '#4ade80' }} thumbColor={C.text} />
-            </View>
-          </SetGroup>
-
-          <SetGroup
-            footer={T2(
-              'Kikapcsolva a kapcsolók, az alsó sáv és a kijelölők nem rugóznak és nem nyúlnak, csak simán váltanak. Gyengébb telefonon gyorsabb az app.',
-              'When off, switches, the bottom bar and selectors do not bounce or stretch, they simply switch. The app runs faster on older phones.'
-            )}
-          >
-            <View style={sharedStyles.setRow}>
-              <Text style={[sharedStyles.setLabel, { flex: 1, width: undefined, color: C.text }]}>{T2('Vizes mozgás', 'Fluid motion')}</Text>
-              <FluidSwitch value={fluid.on} onValueChange={fluid.set} trackColor={{ false: C.grayHi, true: '#4ade80' }} thumbColor={C.text} />
+              <FluidSwitch value={links.on} onValueChange={links.set} trackColor={{ false: C.grayHi, true: C.green }} thumbColor={C.thumb} />
             </View>
           </SetGroup>
 
@@ -98,15 +61,8 @@ export function SettingsScreen({ visible, onClose, user }) {
             ))}
           </SetGroup>
         </ScrollView>
+        <AppearanceSheet visible={lookOpen} onClose={() => setLookOpen(false)} />
       </View>
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  setAccount: { alignItems: 'center', paddingTop: 8, paddingBottom: 18 },
-  setAvatar: { width: 84, height: 84, borderRadius: 42, backgroundColor: C.gray },
-  setAvatarText: { color: C.text, fontSize: 32, fontWeight: '700' },
-  setAccName: { color: C.text, fontSize: 20, fontWeight: '700', marginTop: 10, paddingHorizontal: 24 },
-  setAccLogin: { color: C.muted, fontSize: 14, marginTop: 2 },
-});

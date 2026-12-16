@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, Image } from 'react-native';
+import { View } from 'react-native';
+import { NetImage } from './ui/NetImage';
 import { Ionicons } from '@expo/vector-icons';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
+import { themedStyles } from '../theme/theme';
 
 export function TileImage({ uri, icon, size, contain }) {
   const [bad, setBad] = useState(false);
@@ -19,8 +21,9 @@ export function TileImage({ uri, icon, size, contain }) {
   }
   return (
     <View style={[styles.tileImgWrap, box, contain && styles.tileImgWrapLight]}>
-      <Image
-        source={{ uri }}
+      <NetImage
+        uri={uri}
+        size={size}
         style={{ width: '100%', height: '100%' }}
         resizeMode={contain ? 'contain' : 'cover'}
         onError={() => setBad(true)}
@@ -29,7 +32,7 @@ export function TileImage({ uri, icon, size, contain }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   tileImgWrap: { overflow: 'hidden', backgroundColor: C.gray, alignItems: 'center', justifyContent: 'center' },
   tileImgWrapLight: { backgroundColor: '#eef1f4', padding: 6 },
-});
+}));

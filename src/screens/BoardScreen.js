@@ -2,7 +2,9 @@ import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react'
 import { View, Text, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from '../components/AppAlert';
-import { SetField, SetGroup, SetShell } from '../components/SettingsParts';
+import { BoardComposeSheet } from '../components/BoardComposeSheet';
+import { useMdEditor } from '../components/editor/MdEditor';
+import { SetShell } from '../components/SettingsParts';
 import { Btn } from '../components/ui/Btn';
 import { T2, tr, useLang } from '../i18n/index';
 import { FS } from '../lib/optional';
@@ -10,11 +12,14 @@ import { MiniMd } from '../markdown/renderBlocks';
 import { REACTIONS } from './thread/shared';
 import { ghGet, ghGetAll, ghSend } from '../services/githubApi';
 import { ghDelete, runPool } from '../services/githubWrite';
+import { pickFiles, pickImages, readBase64 } from '../services/pickers';
+import { UPLOAD_FILE_MAX } from '../config/constants';
 import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { fromBase64, toBase64 } from '../utils/base64';
 import { agoStr } from '../utils/format';
+import { encPath } from '../utils/path';
 import { openExternal } from '../utils/links';
 
 const BOARD_OWNER = 'akosdevhu';
@@ -91,6 +96,8 @@ async function boardMakeAnchor(token, post, sha) {
 
 const boardRxBase = (p) => `${BOARD_REPO_PATH}/comments/${p.rx.comment}`;
 
+const e403 = (n) => (n > 1 ? 'Néhány fájlt nem sikerült feltölteni.' : 'Nem sikerült feltölteni a fájlt.');
+
 function BoardReactions({ list, canReact, me, onToggle }) {
   const [pick, setPick] = useState(false);
   const counts = {};
@@ -140,7 +147,8 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
   const [error, setError] = useState('');
   const [composing, setComposing] = useState(false);
   const [title, setTitle] = useState('');
-  const [text, setText] = useState('');
+  const ed = useMdEditor('');
+  const [attaching, setAttaching] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState('');
   const [editId, setEditId] = useState(null);
@@ -164,6 +172,7 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
       name: BOARD_REPO,
       token,
       dir: '',
+      ref: BOARD_BRANCH,
       onLink: (href) => {
         const h = String(href || '').trim();
         if (h && !h.startsWith('#')) openExternal(h).catch(() => {});
@@ -258,7 +267,7 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
       editRef.current = null;
       setEditId(null);
       setTitle('');
-      setText('');
+      setBody('');
     }
     load();
   }, [visible, load]);
@@ -339,26 +348,93 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
     }
   };
 
+  const setBody = (v) => {
+    ed.setText(v);
+    ed.hist.reset(v);
+    ed.setSel({ start: v.length, end: v.length });
+  };
+
+  // A mellékletek a board ág board-files/ mappájába kerülnek, a szövegbe pedig
+  // markdown hivatkozás (kép: ![..](..), fájl: [..](..)) kerül a kurzorhoz.
+  const ensureBoard = async () => {
+    try {
+      await ghGet(BOARD_PATH, token);
+    } catch (e) {
+      if (e && e.status === 404) await saveWith((cur) => cur, 'Üzenőfal létrehozása');
+      else throw e;
+    }
+  };
+  const attach = async (images) => {
+    if (devMode) {
+      setFormErr('Fejlesztői módban nincs feltöltés.');
+      return;
+    }
+    setFormErr('');
+    let picked = [];
+    try {
+      picked = images ? await pickImages() : await pickFiles();
+    } catch (e) {
+      setFormErr(e && e.message === 'noperm' ? 'Nincs engedély a képekhez.' : 'Nem sikerült megnyitni a választót.');
+      return;
+    }
+    if (!picked.length) return;
+    setAttaching(true);
+    const snippets = [];
+    let skipped = 0;
+    let failed = 0;
+    try {
+      await ensureBoard();
+      const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+      const base = `https://github.com/${BOARD_OWNER}/${BOARD_REPO}`;
+      for (let i = 0; i < picked.length; i++) {
+        const f = picked[i];
+        if (f.size > UPLOAD_FILE_MAX) {
+          skipped++;
+          continue;
+        }
+        try {
+          const safe = String(f.name || 'fajl').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'fajl';
+          const path = `board-files/${stamp}-${i + 1}-${safe}`;
+          const b64 = await readBase64(f.uri);
+          await ghSend('PUT', `${BOARD_REPO_PATH}/contents/${encPath(path)}`, token, {
+            message: `Üzenőfal melléklet: ${f.name}`,
+            content: b64,
+            branch: BOARD_BRANCH,
+          });
+          const label = String(f.name || 'fájl').replace(/[\[\]]/g, '');
+          if (f.isImage || /^image\//i.test(f.mime || '')) snippets.push(`![${label.replace(/\.[^.]+$/, '')}](${base}/blob/${BOARD_BRANCH}/${encPath(path)})`);
+          else snippets.push(`[${label}](${base}/raw/${BOARD_BRANCH}/${encPath(path)})`);
+        } catch (e) {
+          failed++;
+        }
+      }
+    } catch (e) {
+      failed = picked.length - skipped;
+    }
+    if (alive.current) {
+      if (snippets.length) ed.insert(snippets.join('\n\n'));
+      if (skipped) setFormErr('Egy fájl túl nagy (legfeljebb 25 MB).');
+      else if (failed) setFormErr(e403(failed));
+      setAttaching(false);
+    }
+  };
+
   const closeCompose = () => {
     if (editRef.current) {
       editRef.current = null;
       setEditId(null);
       setTitle('');
-      setText('');
+      setBody('');
     }
     setComposing(false);
     setFormErr('');
-  };
-  const toggleCompose = () => {
-    if (composing) closeCompose();
-    else setComposing(true);
   };
   const startEdit = (p) => {
     if (!isOwner) return;
     editRef.current = p.id;
     setEditId(p.id);
     setTitle(String(p.title || ''));
-    setText(String(p.body || ''));
+    setBody(String(p.body || ''));
     setFormErr('');
     setComposing(true);
   };
@@ -382,7 +458,7 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
               g.gone = true;
               throw g;
             }
-            return cur.map((x) => (x && x.id === id ? { ...x, title: t, body: text.trim(), edited: new Date().toISOString() } : x));
+            return cur.map((x) => (x && x.id === id ? { ...x, title: t, body: ed.text.trim(), edited: new Date().toISOString() } : x));
           },
           `Üzenőfal szerkesztés: ${t}`
         );
@@ -390,7 +466,7 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
         editRef.current = null;
         setEditId(null);
         setTitle('');
-        setText('');
+        setBody('');
         setComposing(false);
       } catch (e) {
         setFormErr(
@@ -405,7 +481,7 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
       return;
     }
     try {
-      const post = { id: String(Date.now()), title: t, body: text.trim(), date: new Date().toISOString() };
+      const post = { id: String(Date.now()), title: t, body: ed.text.trim(), date: new Date().toISOString() };
       if (!devMode) {
         try {
           post.rx = await boardMakeAnchor(token, post);
@@ -414,7 +490,7 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
       const next = await saveWith((cur) => [post, ...cur], `Üzenőfal: ${t}`);
       setPosts(next);
       setTitle('');
-      setText('');
+      setBody('');
       setComposing(false);
     } catch (e) {
       setFormErr(e && (e.status === 404 || e.status === 403) ? 'Nincs jogosultságod ide írni.' : 'Nem sikerült közzétenni.');
@@ -450,32 +526,13 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
       right={
         isOwner ? (
           <View style={[sharedStyles.setTopBtn, { minWidth: 92, alignItems: 'flex-end' }]}>
-            <Btn style={sharedStyles.roundBtn} onPress={toggleCompose}>
-              <Ionicons name={composing ? 'close' : 'add'} size={20} color={ic(composing ? 'close' : 'add')} />
+            <Btn style={sharedStyles.roundBtn} onPress={() => setComposing(true)}>
+              <Ionicons name="add" size={20} color={ic('add')} />
             </Btn>
           </View>
         ) : undefined
       }
     >
-      {isOwner && composing && (
-        <>
-          <SetGroup>
-            <SetField label={T2('Cím', 'Title')} value={title} onChangeText={(v) => { setTitle(v); setFormErr(''); }} placeholder={T2('Mi az újdonság?', "What's new?")} editable={!busy} />
-            <SetField label={T2('Szöveg', 'Text')} value={text} onChangeText={setText} placeholder={T2('Markdown is használható', 'Markdown works too')} multiline editable={!busy} />
-          </SetGroup>
-          {!!formErr && <Text style={[sharedStyles.formError, { paddingHorizontal: 30, marginTop: -12, marginBottom: 12 }]}>{tr(formErr)}</Text>}
-          <SetGroup>
-            <Btn style={sharedStyles.setRow} activeOpacity={0.6} onPress={publish} disabled={busy}>
-              {busy ? (
-                <ActivityIndicator size="small" color={C.soft} />
-              ) : (
-                <Text style={[sharedStyles.setLabel, { flex: 1, width: undefined, color: C.text, fontWeight: '700' }]}>{editId ? T2('Mentés', 'Save') : T2('Közzététel', 'Publish')}</Text>
-              )}
-            </Btn>
-          </SetGroup>
-        </>
-      )}
-
       {posts === null && <ActivityIndicator style={{ marginTop: 40 }} color={C.soft} />}
       {!!error && <Text style={[sharedStyles.formError, { paddingHorizontal: 30, marginTop: 12 }]}>{tr(error)}</Text>}
       {posts !== null && posts.length === 0 && !error && (
@@ -512,6 +569,25 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
           </View>
         </View>
       ))}
+      {isOwner && (
+        <BoardComposeSheet
+          visible={composing}
+          editing={!!editId}
+          title={title}
+          ed={ed}
+          ctx={ctx}
+          attaching={attaching}
+          onAttach={attach}
+          onTitle={(v) => {
+            setTitle(v);
+            setFormErr('');
+          }}
+          busy={busy}
+          error={formErr}
+          onSubmit={publish}
+          onClose={closeCompose}
+        />
+      )}
     </SetShell>
   );
 }

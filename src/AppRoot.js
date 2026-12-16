@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, StatusBar, Platform, Pressable, AppState } from 'react-native';
-import { getStoredToken, signOut } from '../auth';
-import { AppAlertHost } from './components/AppAlert';
+import { View, Text, StatusBar, Platform, Pressable, AppState } from 'react-native';
+import { ensureFreshToken, onTokenRefreshed, signOut, setLogoutReason, popLogoutReason } from '../auth';
+import { appAlert, AppAlertHost } from './components/AppAlert';
 import { BootLoader } from './components/BootLoader';
 import { applyCurLang, CUR_LANG, deviceLang, LangContext } from './i18n/index';
 import { MainApp } from './navigation/MainApp';
@@ -10,6 +10,7 @@ import { loadLangPref, saveLangPref } from './storage/prefs';
 import { sharedStyles } from './styles/shared';
 import { C } from './theme/colors';
 import { BottomExtraContext } from './theme/insets';
+import { themedStyles } from './theme/theme';
 
 export function AppRoot() {
   React.useContext(BottomExtraContext);
@@ -36,15 +37,29 @@ export function AppRoot() {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') setSysLang(deviceLang());
+      if (st === 'active') {
+        setSysLang(deviceLang());
+        // megnyitáskor/visszatéréskor lejárat előtt megújítjuk a tokent
+        ensureFreshToken().catch(() => {});
+      }
     });
-    return () => sub.remove();
+    // ha az app sokáig nyitva marad, időnként ellenőrizzük a lejáratot
+    const timer = setInterval(() => ensureFreshToken().catch(() => {}), 5 * 60 * 1000);
+    return () => {
+      sub.remove();
+      clearInterval(timer);
+    };
   }, []);
+
+  // Megújult a token: az új token kerül a MainApp-nak
+  useEffect(() => onTokenRefreshed((t) => setToken(t)), []);
 
   useEffect(() => {
     let alive = true;
-    getStoredToken()
-      .then((t) => {
+    ensureFreshToken()
+      .then(async (t) => {
+        // Debug: ha volt már belépés, de induláskor nincs token a tárban, jegyezzük fel
+        if (!t) await setLogoutReason('induláskor nincs mentett token a tárban', true);
         if (!alive) return;
         setToken(t || null);
         setStatus(t ? 'in' : 'out');
@@ -56,6 +71,13 @@ export function AppRoot() {
       alive = false;
     };
   }, [retryKey]);
+
+  // Debug: a login képernyőn megmutatja, miért léptették ki automatikusan
+  useEffect(() => {
+    if (status === 'out') {
+      popLogoutReason().then((r) => r && appAlert('Kijelentkeztetés oka', r));
+    }
+  }, [status]);
 
   const handleLogout = useCallback(async () => {
     await signOut();
@@ -109,10 +131,10 @@ export function AppRoot() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   container: {
     flex: 1,
     backgroundColor: C.bg,
     paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 44,
   },
-});
+}));

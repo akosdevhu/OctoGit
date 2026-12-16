@@ -1,11 +1,13 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, Platform, Pressable, Animated, PanResponder } from 'react-native';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { View, Text, Platform, Pressable, Animated, PanResponder } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { GlassSheen } from '../components/glass/GlassSheen';
 import { CUR_LANG, tr } from '../i18n/index';
+import { PaperLib } from '../lib/optional';
 import { C } from '../theme/colors';
 import { BOTTOM_EXTRA } from '../theme/insets';
-import { DepthContext, FLUID_ON } from '../theme/motion';
+import { FLUID_ON } from '../theme/motion';
+import { isM3, themedStyles, useDepth } from '../theme/theme';
 
 const NAV_H = 46;
 
@@ -43,7 +45,7 @@ function NavItem({ tab, index, position, unread, onPress }) {
             <Ionicons name={tab.icon} size={NAV_ICON} color={C.muted} />
           </Animated.View>
           <Animated.View style={[styles.navIconLayer, { opacity: p }]}>
-            <Ionicons name={tab.iconActive} size={NAV_ICON} color={NAV_GREEN} />
+            <Ionicons name={tab.iconActive} size={NAV_ICON} color={C.accent} />
           </Animated.View>
           {tab.key === 'inbox' && unread > 0 && (
             <View style={styles.navBadge}>
@@ -54,7 +56,7 @@ function NavItem({ tab, index, position, unread, onPress }) {
         <Animated.Text
           numberOfLines={1}
           ellipsizeMode="clip"
-          style={[styles.navLabel, { width: lwOf(tab), opacity: labelOpacity, color: NAV_GREEN }]}
+          style={[styles.navLabel, { width: lwOf(tab), opacity: labelOpacity, color: C.accent }]}
         >
           {tr(tab.label)}
         </Animated.Text>
@@ -177,11 +179,7 @@ export function makePillEngine(pillL, pillW, squash, p0, geoFn) {
 
 const NAV_STEP = 60;
 
-const NAV_GROW = 4;
-
-export const NAV_GREEN = '#4ade80';
-
-const NAV_DEPTH = {
+const NAV_GROW = 4;const NAV_DEPTH = {
   shadowColor: '#000',
   shadowOpacity: 0.65,
   shadowRadius: 12,
@@ -191,8 +189,8 @@ const NAV_DEPTH = {
 
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-export function CapsuleNav({ position, onSelect, unread, getPos, onScrubEnd, scrollXJS, width }) {
-  const depthOn = React.useContext(DepthContext).on;
+function ClassicNav({ position, onSelect, unread, getPos, onScrubEnd, pager, width }) {
+  const depthOn = useDepth('nav');
   const h = useRef({});
   const pillL = useRef(new Animated.Value(0)).current;
   const pillW = useRef(new Animated.Value(0)).current;
@@ -260,13 +258,17 @@ export function CapsuleNav({ position, onSelect, unread, getPos, onScrubEnd, scr
 
   const shown = dragging ? dragPos : position;
 
+  // Húzás közben az ujj pozícióját követi a pirula, egyébként a lapozó váltásairól kap eseményt (célként, képkockánként nem).
   useEffect(() => {
-    const src = dragging ? dragPos : scrollXJS;
-    const conv = dragging ? (v) => v : (v) => v / width;
-    const id = src.addListener(({ value }) => engine.current.setTarget(conv(value)));
-    engine.current.setTarget(h.current.getPos ? h.current.getPos() : 0);
-    return () => src.removeListener(id);
-  }, [dragging, width, scrollXJS, dragPos]);
+    if (dragging) {
+      const id = dragPos.addListener(({ value }) => engine.current.setTarget(value));
+      engine.current.setTarget(h.current.getPos ? h.current.getPos() : 0);
+      return () => dragPos.removeListener(id);
+    }
+    const unsub = pager.subscribe((i) => engine.current.setTarget(i));
+    engine.current.setTarget(pager.get());
+    return unsub;
+  }, [dragging, pager, dragPos]);
 
   return (
     <View style={[styles.navWrap, BOTTOM_EXTRA > 0 && { bottom: BOTTOM_EXTRA + 14 }]} pointerEvents="box-none">
@@ -277,7 +279,7 @@ export function CapsuleNav({ position, onSelect, unread, getPos, onScrubEnd, scr
         onTouchEnd={() => animGrow(0)}
         onTouchCancel={() => animGrow(0)}
       >
-        <GlassSheen r={40} k={0.7} inset={{ t: 1, r: 1, b: 1, l: 1 }} />
+        <GlassSheen r={40} k={0.7} part="nav" inset={{ t: 1, r: 1, b: 1, l: 1 }} span={{ w: Math.max(width, 480) }} />
         <Animated.View
           pointerEvents="none"
           style={[
@@ -296,7 +298,7 @@ export function CapsuleNav({ position, onSelect, unread, getPos, onScrubEnd, scr
             },
           ]}
         >
-          <GlassSheen r={NAV_H} size={{ w: Math.max(width, 480), h: NAV_H + 2 * NAV_GROW + 3 }} />
+          <GlassSheen r={NAV_H} part="nav" size={{ w: Math.max(width, 480), h: NAV_H + 2 * NAV_GROW + 3, rest: NAV_H }} />
         </Animated.View>
         {TABS.map((t, i) => (
           <NavItem
@@ -313,7 +315,78 @@ export function CapsuleNav({ position, onSelect, unread, getPos, onScrubEnd, scr
   );
 }
 
-const styles = StyleSheet.create({
+// Material 3 kitnél: Paper navigációs sáv (teljes szélességű, tonális felület, kapszula jelölő
+// az aktív ikon mögött, M3 mozgás). A lapozó pozícióját követi, így húzásra is vált.
+function PaperNav({ onSelect, unread, getPos, pager, width }) {
+  const Bar = PaperLib.BottomNavigation.Bar;
+  const [index, setIndex] = useState(() => clamp(Math.round(getPos ? getPos() : 0), 0, TABS.length - 1));
+  useEffect(() => {
+    setIndex(clamp(Math.round(pager.get()), 0, TABS.length - 1));
+    return pager.subscribe((i) => setIndex((p) => (p === i ? p : clamp(i, 0, TABS.length - 1))));
+  }, [pager]);
+  const routes = useMemo(
+    () =>
+      TABS.map((t) => ({
+        key: t.key,
+        title: tr(t.label),
+        focusedIcon: t.iconActive,
+        unfocusedIcon: t.icon,
+        badge: t.key === 'inbox' && unread > 0 ? unread : false,
+      })),
+    [unread, CUR_LANG]
+  );
+  // A sáv lekerekítése a kijelölő pirulához igazodik (koncentrikus ívek): a pirula 64x32-es (r = 16), és mindenhol
+  // GAP távolságra van a sáv szélétől, ezért a sáv sugara = 16 + GAP. Az első/utolsó elem pirulájának oldalsó
+  // távolságát a belső oldalsó margó (padX) hozza ki pontosan GAP-re, így az ív minden irányban párhuzamos a kijelöléssel.
+  const OUT_W = 64;
+  const OUT_H = 32;
+  const GAP = 12;
+  const barR = OUT_H / 2 + GAP;
+  const barH = 2 * GAP + OUT_H + 4 + 16; // pirula + 4 dp + címke (16) + alsó GAP
+  const barW = Math.max(0, (width || 0) - 32);
+  const nTabs = TABS.length;
+  const padX = barW > 0 ? Math.max(0, (GAP - (barW / nTabs - OUT_W) / 2) / (1 - 1 / nTabs)) : 0;
+  // Lebegő sáv: oldalt és alul hézag, lekerekített, tonális, árnyékolt felület (nem tapad a képernyő aljához).
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[styles.floatWrap, { bottom: (BOTTOM_EXTRA > 0 ? BOTTOM_EXTRA : 0) + (Platform.OS === 'ios' ? 30 : 24) }]}
+    >
+      <View style={[styles.floatShadow, { borderRadius: barR }]}>
+        <View style={[styles.floatClip, { borderRadius: barR }]}>
+          <Bar
+            navigationState={{ index, routes }}
+            onTabPress={({ route }) => onSelect(TABS.findIndex((t) => t.key === route.key))}
+            renderIcon={({ route, focused, color }) => (
+              <Ionicons name={focused ? route.focusedIcon : route.unfocusedIcon} size={24} color={color} />
+            )}
+            getLabelText={({ route }) => route.title}
+            keyboardHidesNavigationBar={false}
+            safeAreaInsets={{ bottom: 0, left: padX, right: padX }}
+            style={{ backgroundColor: 'transparent', height: barH }}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+export function CapsuleNav(props) {
+  return isM3('nav') && PaperLib && PaperLib.BottomNavigation && PaperLib.BottomNavigation.Bar ? <PaperNav {...props} /> : <ClassicNav {...props} />;
+}
+
+const styles = themedStyles(() => ({
+  floatWrap: { position: 'absolute', left: 16, right: 16 },
+  floatShadow: {
+    borderRadius: 28,
+    backgroundColor: C.card,
+    shadowColor: '#000',
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 8,
+  },
+  floatClip: { borderRadius: 28, overflow: 'hidden' },
   navWrap: {
     position: 'absolute',
     left: 0,
@@ -324,7 +397,7 @@ const styles = StyleSheet.create({
   capsule: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#000',
+    backgroundColor: C.bg,
     borderWidth: 1,
     borderColor: C.gray,
     borderRadius: 40,
@@ -363,4 +436,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
   navBadgeText: { color: '#000', fontSize: 10, fontWeight: '800' },
-});
+}));

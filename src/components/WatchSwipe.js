@@ -13,7 +13,7 @@ export const WatchSwipe = React.memo(function WatchSwipe({ item, watched, onTogg
   h.current = { item, watched: !!watched, onToggleWatch: onToggle || onToggleWatch, onSwipeLock };
 
   const spring = () =>
-    moveTo(x, { toValue: 0, useNativeDriver: false, speed: 22, bounciness: 6 }).start();
+    moveTo(x, { toValue: 0, useNativeDriver: false, speed: 22, bounciness: 6, restDisplacementThreshold: 0.5, restSpeedThreshold: 0.5 }).start();
 
   const finish = (dx, vx) => {
     const c = h.current;

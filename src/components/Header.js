@@ -1,17 +1,16 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, Animated, PanResponder, Image, Easing, LayoutAnimation } from 'react-native';
+import { View, Text, StyleSheet, Animated, PanResponder, Easing } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { GlassBlur } from './glass/GlassBlur';
 import { Btn } from './ui/Btn';
 import { RoundBtn } from './ui/RoundBtn';
 import { T2, tr, useLang } from '../i18n/index';
-import { BlurTarget, BlurView } from '../lib/optional';
-import { clamp, TABS } from '../navigation/CapsuleNav';
+import { TABS } from '../navigation/CapsuleNav';
+import { NetImage } from './ui/NetImage';
 import { updLabel } from '../services/updates';
 import { sharedStyles } from '../styles/shared';
 import { C, SQ } from '../theme/colors';
 import { TOP_INSET } from '../theme/insets';
-import { moveTo } from '../theme/motion';
+import { themedStyles, useDepth } from '../theme/theme';
 
 const HEADER_SLIDE = 16;
 
@@ -23,7 +22,7 @@ const UPD_BIG_H = 78;
 
 export const Header = React.memo(function Header({
   position,
-  scrollXJS,
+  pager,
   width,
   onProfile,
   onMarkAll,
@@ -38,24 +37,18 @@ export const Header = React.memo(function Header({
   onUpdateCollapse,
   onMeasure,
   notice,
-  blurTarget,
   onCapsuleTouch,
 }) {
   useLang();
   const range = (i) => [i - 1, i, i + 1];
 
-  const [page, setPage] = useState(0);
+  // A fül váltásáról esemény értesít (nem a görgetés minden képkockája), így a fejléc csak váltáskor rajzolódik újra.
+  const [page, setPage] = useState(() => (pager ? pager.get() : 0));
   useEffect(() => {
-    let cur = 0;
-    const id = scrollXJS.addListener(({ value }) => {
-      const next = clamp(Math.round(value / width), 0, TABS.length - 1);
-      if (next !== cur) {
-        cur = next;
-        setPage(next);
-      }
-    });
-    return () => scrollXJS.removeListener(id);
-  }, [scrollXJS, width]);
+    if (!pager) return undefined;
+    setPage(pager.get());
+    return pager.subscribe((i) => setPage(i));
+  }, [pager]);
 
   const rights = useMemo(
     () => [
@@ -77,18 +70,11 @@ export const Header = React.memo(function Header({
       return undefined;
     }
     if (wantPill) {
-      try {
-        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      } catch (e) {}
       setMounted(true);
-      Animated.timing(pillVis, { toValue: 1, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+      Animated.timing(pillVis, { toValue: 1, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
     } else {
-      Animated.timing(pillVis, { toValue: 0, duration: 110, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(({ finished }) => {
-        if (!finished) return;
-        try {
-          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-        } catch (e) {}
-        setMounted(false);
+      Animated.timing(pillVis, { toValue: 0, duration: 120, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(({ finished }) => {
+        if (finished) setMounted(false);
       });
     }
     return undefined;
@@ -110,18 +96,17 @@ export const Header = React.memo(function Header({
   const pillReady = showPill && !!pillLayout;
   useEffect(() => {
     if (!pillReady || !updateExpanded) return;
-    moveTo(updIn, { toValue: 1, stiffness: 150, damping: 17, mass: 1, useNativeDriver: false }).start();
+    Animated.timing(updIn, { toValue: 1, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
   }, [pillReady, updateExpanded, updIn]);
   useEffect(() => {
-    moveTo(updP, {
+    Animated.timing(updP, {
       toValue: updateExpanded ? 0 : 1,
-      stiffness: 190,
-      damping: 21,
-      mass: 1,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
     }).start();
     if (!updateExpanded) {
-      moveTo(updIn, { toValue: 1, stiffness: 200, damping: 24, mass: 1, useNativeDriver: false }).start();
+      Animated.timing(updIn, { toValue: 1, duration: 120, useNativeDriver: false }).start();
     }
   }, [updateExpanded, updP, updIn]);
   const onPillLayout = useCallback((e) => {
@@ -144,10 +129,7 @@ export const Header = React.memo(function Header({
     if (exitingRef.current) return;
     exitingRef.current = true;
     setExiting(true);
-    Animated.timing(updOut, { toValue: 1, duration: 320, easing: Easing.bezier(0.4, 0, 0.2, 1), useNativeDriver: false }).start(() => {
-      try {
-        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      } catch (e) {}
+    Animated.timing(updOut, { toValue: 1, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(() => {
       onUpdateDismiss && onUpdateDismiss();
     });
   }, [updOut, onUpdateDismiss]);
@@ -167,10 +149,10 @@ export const Header = React.memo(function Header({
       onPanResponderRelease: (_e, g) => {
         const done = swipeRef.current.expanded && (g.dy < -18 || g.vy < -0.4);
         if (done && swipeRef.current.collapse) swipeRef.current.collapse();
-        moveTo(dragY, { toValue: 0, stiffness: 220, damping: 22, mass: 1, useNativeDriver: false }).start();
+        Animated.timing(dragY, { toValue: 0, duration: 160, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
       },
       onPanResponderTerminate: () => {
-        moveTo(dragY, { toValue: 0, stiffness: 220, damping: 22, mass: 1, useNativeDriver: false }).start();
+        Animated.timing(dragY, { toValue: 0, duration: 160, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
       },
     })
   ).current;
@@ -202,19 +184,21 @@ export const Header = React.memo(function Header({
   ) : null;
   const bigW = width - UPD_BIG_M * 2;
 
-
   return (
     <View style={styles.headerWrap} onLayout={onWrapLayout}>
-    <HeaderGlass target={blurTarget} />
+    <HeaderGlass />
     <View style={styles.header}>
+      <View style={styles.avatarWrap}>
       <Btn style={styles.avatar} onPress={onProfile} activeOpacity={0.8}>
         {user && user.avatar ? (
-          <Image source={{ uri: user.avatar }} style={styles.avatarImg} />
+          <NetImage uri={user.avatar} size={42} style={styles.avatarImg} />
         ) : (
           <Text style={styles.avatarText}>{((user && user.name) || '?')[0].toUpperCase()}</Text>
         )}
-        {(!!updateAvail || !!boardNew) && <View pointerEvents="none" style={styles.avatarDot} />}
       </Btn>
+      {/* A pötty a gombon kívül van: M3-ban a gomb overflow:hidden-es, az levágta volna a felét. */}
+      {(!!updateAvail || !!boardNew) && <View pointerEvents="none" style={styles.avatarDot} />}
+      </View>
 
       <View style={[styles.headerTitleBox, showPill && { minWidth: 92 }]}>
         {TABS.map((t, i) => (
@@ -300,32 +284,12 @@ export const Header = React.memo(function Header({
               left: updP.interpolate({ inputRange: [0, 1], outputRange: [UPD_BIG_M, pillLayout.x] }),
               top: Animated.add(
                 dragY,
-                Animated.add(
-                Animated.add(
-                  updP.interpolate({ inputRange: [0, 1], outputRange: [UPD_BIG_TOP, pillLayout.y] }),
-                  updIn.interpolate({ inputRange: [0, 1], outputRange: [-(UPD_BIG_H + 36), 0] })
-                ),
-                Animated.multiply(updOut, updP.interpolate({ inputRange: [0, 1], outputRange: [-(UPD_BIG_H + 36), -14] }))
-                )
+                updP.interpolate({ inputRange: [0, 1], outputRange: [UPD_BIG_TOP, pillLayout.y] })
               ),
               opacity: Animated.multiply(
-                Animated.multiply(
-                  updIn.interpolate({ inputRange: [0, 0.4], outputRange: [0, 1], extrapolate: 'clamp' }),
-                  updOut.interpolate({ inputRange: [0, 0.85], outputRange: [1, 0], extrapolate: 'clamp' })
-                ),
+                Animated.multiply(updIn, updOut.interpolate({ inputRange: [0, 1], outputRange: [1, 0] })),
                 pillVis
               ),
-              transform: [
-                {
-                  scale: Animated.multiply(
-                    updIn.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1], extrapolate: 'clamp' }),
-                    Animated.multiply(
-                      updOut.interpolate({ inputRange: [0, 1], outputRange: [1, 0.82] }),
-                      pillVis.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] })
-                    )
-                  ),
-                },
-              ],
               width: updP.interpolate({ inputRange: [0, 1], outputRange: [bigW, pillLayout.width] }),
               height: updP.interpolate({ inputRange: [0, 1], outputRange: [UPD_BIG_H, pillLayout.height] }),
               borderRadius: updP.interpolate({ inputRange: [0, 1], outputRange: [SQ + 8, SQ] }),
@@ -338,13 +302,7 @@ export const Header = React.memo(function Header({
               styles.updateBig,
               {
                 width: bigW,
-                opacity: Animated.multiply(
-                  updP.interpolate({ inputRange: [0, 0.3], outputRange: [1, 0], extrapolate: 'clamp' }),
-                  updIn.interpolate({ inputRange: [0.35, 0.9], outputRange: [0, 1], extrapolate: 'clamp' })
-                ),
-                transform: [
-                  { translateY: updP.interpolate({ inputRange: [0, 0.3], outputRange: [0, -6], extrapolate: 'clamp' }) },
-                ],
+                opacity: updP.interpolate({ inputRange: [0, 0.3], outputRange: [1, 0], extrapolate: 'clamp' }),
               },
             ]}
           >
@@ -392,30 +350,14 @@ export const Header = React.memo(function Header({
   );
 });
 
-export function HeaderBlurSource({ targetRef, children }) {
-  return BlurTarget ? (
-    <BlurTarget ref={targetRef} style={sharedStyles.flex}>
-      {children}
-    </BlurTarget>
-  ) : (
-    <View style={sharedStyles.flex}>{children}</View>
-  );
+// Mélységeffektnél áttetsző sötét fejléc blur nélkül, egyébként tömör háttér.
+function HeaderGlass() {
+  const on = useDepth('head');
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: on ? C.glassSolid : C.bg }]} />;
 }
 
-function HeaderGlass({ target }) {
-  return (
-    <View
-      pointerEvents="none"
-      style={[StyleSheet.absoluteFill, styles.headerGlass, { backgroundColor: BlurView ? 'rgba(18,18,18,0.18)' : 'rgba(0,0,0,0.82)' }]}
-    >
-      <GlassBlur r={0} target={target} intensity={100} />
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   headerWrap: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, paddingTop: TOP_INSET },
-  headerGlass: { overflow: 'hidden' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -424,6 +366,7 @@ const styles = StyleSheet.create({
     gap: 12,
     zIndex: 20,
   },
+  avatarWrap: { width: 42, height: 42 },
   avatar: {
     width: 42,
     height: 42,
@@ -444,6 +387,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#ef4444',
     borderWidth: 2,
     borderColor: C.bg,
+    zIndex: 3,
+    elevation: 4,
   },
   updatePill: {
     flexShrink: 1,
@@ -454,10 +399,13 @@ const styles = StyleSheet.create({
     borderRadius: SQ,
     overflow: 'hidden',
   },
+  // Androidon az elevation dönti el a takarást: a pirosítás-pötty (elevation 4) áttűnt volna a fehér értesítésen, ezért az értesítés magasabban van.
   updateOverlay: {
     position: 'absolute',
     backgroundColor: '#f5f5f5',
     overflow: 'hidden',
+    zIndex: 30,
+    elevation: 8,
   },
   updateBig: {
     position: 'absolute',
@@ -505,4 +453,4 @@ const styles = StyleSheet.create({
   headerTitleBox: { flex: 1, height: 30, justifyContent: 'center' },
   headerRightSlot: { width: 40, height: 40 },
   headerLayer: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
-});
+}));

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { View, Text, StyleSheet, Image, LayoutAnimation } from 'react-native';
+import { View, Text, LayoutAnimation } from 'react-native';
+import { NetImage } from './ui/NetImage';
 import { Ionicons } from '@expo/vector-icons';
 import { DemoBanner } from './DemoBanner';
 import { GhAvatar } from './GhAvatar';
@@ -13,6 +14,7 @@ import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { agoStr } from '../utils/format';
 import { openExternal } from '../utils/links';
+import { themedStyles } from '../theme/theme';
 
 export function ActivityRow({ ev, onPress, onActor, token }) {
   const [open, setOpen] = useState(false);
@@ -48,7 +50,7 @@ export function ActivityRow({ ev, onPress, onActor, token }) {
     <Btn style={styles.actCard} onPress={() => onPress(ev)} activeOpacity={0.85}>
       {!!ev.demoArt && <DemoBanner owner={owner} name={name} />}
       {!ev.demoArt && !!img && !imgBad && (
-        <Image source={{ uri: img }} style={styles.actBanner} resizeMode="cover" onError={() => setImgBad(true)} />
+        <NetImage uri={img} style={styles.actBanner} resizeMode="cover" onError={() => setImgBad(true)} />
       )}
       <View style={sharedStyles.rowCenter}>
         {onActor ? <Btn onPress={() => onActor(ev.actor)}>{avatar}</Btn> : avatar}
@@ -61,8 +63,8 @@ export function ActivityRow({ ev, onPress, onActor, token }) {
             {[tr(agoStr(ev.at)), src].filter(Boolean).join('  ·  ')}
           </Text>
         </View>
-        <View style={[styles.actTag, !!ev.pre && { borderColor: '#ffb74d' }]}>
-          <Text style={[styles.actTagText, !!ev.pre && { color: '#ffb74d' }]} numberOfLines={1}>{ev.tag}</Text>
+        <View style={[styles.actTag, !!ev.pre && { borderColor: C.orange }]}>
+          <Text style={[styles.actTagText, !!ev.pre && { color: C.orange }]} numberOfLines={1}>{ev.tag}</Text>
         </View>
       </View>
       {(!!ev.title || !!ev.pre) && (
@@ -70,7 +72,7 @@ export function ActivityRow({ ev, onPress, onActor, token }) {
           {!!ev.title && <Text style={styles.actRelTitle} numberOfLines={2}>{ev.title}</Text>}
           {!!ev.pre && (
             <View style={sharedStyles.tinyPill}>
-              <Text style={[sharedStyles.tinyPillText, { color: '#ffb74d' }]}>{tr('Előzetes')}</Text>
+              <Text style={[sharedStyles.tinyPillText, { color: C.orange }]}>{tr('Előzetes')}</Text>
             </View>
           )}
         </View>
@@ -83,14 +85,14 @@ export function ActivityRow({ ev, onPress, onActor, token }) {
       )}
       {hasBody && open && (
         <View style={styles.actNotes}>
-          <MiniMd text={ev.body} ctx={ctx} />
+          <MiniMd text={ev.body} ctx={ctx} pageLines={700} />
         </View>
       )}
     </Btn>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   actCard: {
     backgroundColor: C.card,
     borderWidth: 1,
@@ -107,12 +109,12 @@ const styles = StyleSheet.create({
     maxWidth: '30%',
     flexShrink: 0,
     borderWidth: 1,
-    borderColor: '#4da3ff',
+    borderColor: C.blue,
     borderRadius: 10,
     paddingHorizontal: 9,
     paddingVertical: 3,
   },
-  actTagText: { color: '#4da3ff', fontSize: 12.5, fontWeight: '700' },
+  actTagText: { color: C.blue, fontSize: 12.5, fontWeight: '700' },
   actTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 14 },
   actRelTitle: { color: C.text, fontSize: 15, lineHeight: 21, fontWeight: '600', flexShrink: 1 },
   actToggle: {
@@ -125,4 +127,4 @@ const styles = StyleSheet.create({
   },
   actToggleText: { color: C.soft, fontSize: 13.5, fontWeight: '600' },
   actNotes: { marginTop: 8, paddingTop: 12, borderTopWidth: 1, borderColor: C.gray },
-});
+}));

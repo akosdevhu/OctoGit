@@ -29,10 +29,12 @@ import { T2, useLang } from '../i18n/index';
 import { useMe } from '../screens/thread/shared';
 import { sharedStyles } from '../styles/shared';
 import { TOP_INSET, useInsets } from '../theme/insets';
+import { C } from '../theme/colors';
+import { alpha } from '../theme/theme';
 
 function octoMedal(n) {
   if (n >= 40) return '#e5f2ff';
-  if (n >= 30) return '#ffd54a';
+  if (n >= 30) return C.yellow;
   if (n >= 20) return '#d3dbe0';
   if (n >= 10) return '#d98c4a';
   return null;
@@ -424,7 +426,7 @@ export function OctoGame({ visible, onClose, token }) {
                 onPress={openBoard}
                 activeOpacity={0.85}
               >
-                <Ionicons name="trophy" size={18} color="#ffd54a" />
+                <Ionicons name="trophy" size={18} color={C.yellow} />
                 <Text style={octoStyles.btnSideTxt}>{T2('Ranglista', 'Leaderboard')}</Text>
               </Btn>
             </View>
@@ -452,7 +454,7 @@ export function OctoGame({ visible, onClose, token }) {
             onPress={() => setBoard(false)}
           >
             <Pressable style={[octoStyles.card, { width: 320, paddingHorizontal: 12 }]} onPress={() => {}}>
-              <Ionicons name="trophy" size={34} color="#ffd54a" />
+              <Ionicons name="trophy" size={34} color={C.yellow} />
               <Text style={[octoStyles.cardTitle, { marginBottom: 2, marginTop: 4 }]}>{T2('Ranglista', 'Leaderboard')}</Text>
               <Text style={[octoStyles.boardDate, { marginBottom: 10 }]}>
                 {`Flappy Octo: Deep Dive · ${boardOnline === true ? T2('Online', 'Online') : boardOnline === false ? T2('Nem elérhető', 'Unavailable') : T2('Betöltés…', 'Loading…')}`}
@@ -468,11 +470,11 @@ export function OctoGame({ visible, onClose, token }) {
                   </Text>
                 )}
                 {rows.map((r, i) => {
-                  const col = i === 0 ? '#ffd54a' : i === 1 ? '#d3dbe0' : i === 2 ? '#d98c4a' : 'rgba(255,255,255,0.14)';
+                  const col = i === 0 ? C.yellow : i === 1 ? '#d3dbe0' : i === 2 ? '#d98c4a' : 'rgba(255,255,255,0.14)';
                   const dt = new Date(r.ts);
                   const mine = r.name === nameRef.current;
                   return (
-                    <View key={r.id} style={[octoStyles.boardRow, mine && { backgroundColor: 'rgba(74,222,128,0.2)' }]}>
+                    <View key={r.id} style={[octoStyles.boardRow, mine && { backgroundColor: alpha(C.green, 0.2) }]}>
                       <View style={[octoStyles.rank, { backgroundColor: col }]}>
                         <Text style={[octoStyles.rankTxt, { color: i < 3 ? '#2a1d00' : '#fff' }]}>{i + 1}</Text>
                       </View>
@@ -499,7 +501,7 @@ export function OctoGame({ visible, onClose, token }) {
         {!board && ready && s.phase === 'ready' && (
           <View style={{ position: 'absolute', right: 14, top: topPad }}>
             <Btn style={sharedStyles.roundBtn} onPress={openBoard} activeOpacity={0.8}>
-              <Ionicons name="trophy" size={20} color="#ffd54a" />
+              <Ionicons name="trophy" size={20} color={C.yellow} />
             </Btn>
           </View>
         )}

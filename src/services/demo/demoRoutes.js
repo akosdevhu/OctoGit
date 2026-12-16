@@ -12,6 +12,7 @@ import {
   isDemoRepo,
 } from './demoData';
 import { fromBase64, toBase64 } from '../../utils/base64';
+import { demoIssueRoute } from './demoIssues';
 
 function demoExploreRoute(method, path, raw) {
   if (method !== 'GET') return undefined;
@@ -111,6 +112,8 @@ function demoExploreRoute(method, path, raw) {
 }
 
 export function demoRoute(method, path, body, raw) {
+  const issue = demoIssueRoute(method, path, body);
+  if (issue !== undefined) return issue;
   const ex = demoExploreRoute(method, path, raw);
   if (ex !== undefined) return ex;
   const m = String(path).match(/^\/repos\/([^/]+)\/([^/?]+)(\/[^?]*)?(\?.*)?$/);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Pressable, ActivityIndicator, Image } from 'react-native';
+import { View, Text, Pressable, ActivityIndicator, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { tr } from '../i18n/index';
 import { MdSvg } from './MdSvg';
@@ -8,6 +8,7 @@ import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { ghRawUrl, isAbsUrl, resolveRepoPath } from '../utils/path';
 import { decodeEnt, escRe } from '../utils/text';
+import { themedStyles } from '../theme/theme';
 
 export function MdImage({ src, alt, width, href, ctx, center }) {
   const clean = String(src || '').trim();
@@ -39,7 +40,7 @@ export function MdImage({ src, alt, width, href, ctx, center }) {
       return undefined;
     }
     const path = same ? resolveRepoPath(same[1], '') : resolveRepoPath(clean, ctx.dir);
-    loadRepoImage(ctx.owner, ctx.name, path, ctx.token)
+    loadRepoImage(ctx.owner, ctx.name, path, ctx.token, ctx.ref)
       .then((u) => alive && setUri(u))
       .catch(() => {
         if (!alive) return;
@@ -49,7 +50,7 @@ export function MdImage({ src, alt, width, href, ctx, center }) {
     return () => {
       alive = false;
     };
-  }, [clean, isSvg, ctx.owner, ctx.name, ctx.dir, ctx.token]);
+  }, [clean, isSvg, ctx.owner, ctx.name, ctx.dir, ctx.token, ctx.ref]);
 
   useEffect(() => {
     if (!uri) return undefined;
@@ -103,6 +104,6 @@ export function MdImage({ src, alt, width, href, ctx, center }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   mdImgLoad: { width: 64, height: 40, alignItems: 'center', justifyContent: 'center' },
-});
+}));

@@ -1,24 +1,12 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  StatusBar,
-  Platform,
-  Animated,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Image,
-  Keyboard,
-  Dimensions,
-  Easing,
-} from 'react-native';
+import { View, Text, StatusBar, Platform, Animated, ActivityIndicator, KeyboardAvoidingView, Image, Keyboard, Dimensions, Easing } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { signInWithBrowser } from '../../auth';
 import { OCTO_SPRITE, OCTO_SPRITE_RATIO } from '../assets';
 import { Btn } from '../components/ui/Btn';
 import { tr, useLang } from '../i18n/index';
 import { C } from '../theme/colors';
+import { themedStyles } from '../theme/theme';
 
 const LOGIN_PAD_BOTTOM = 40;
 
@@ -134,7 +122,7 @@ export function LoginScreen({ onLoggedIn }) {
       style={styles.loginWrap}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
+      <StatusBar barStyle={C.statusBar} backgroundColor={C.bg} />
       <View
         style={styles.loginCenter}
         pointerEvents="none"
@@ -198,7 +186,7 @@ export function LoginScreen({ onLoggedIn }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   loginWrap: { flex: 1, backgroundColor: C.bg, paddingHorizontal: 24, paddingBottom: LOGIN_PAD_BOTTOM },
   loginCenter: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   loginLogo: {
@@ -220,7 +208,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   loginBottom: { gap: 12 },
-  loginError: { color: '#ff6b6b', fontSize: 13, textAlign: 'center' },
+  loginError: { color: C.red, fontSize: 13, textAlign: 'center' },
   loginBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -233,4 +221,4 @@ const styles = StyleSheet.create({
   loginBtnText: { color: C.text, fontSize: 16, fontWeight: '700' },
   devLink: { alignItems: 'center', paddingVertical: 10 },
   devLinkText: { color: C.muted, fontSize: 14, fontWeight: '600' },
-});
+}));

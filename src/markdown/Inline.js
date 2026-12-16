@@ -1,10 +1,11 @@
 import React, { useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { MONO } from '../config/constants';
 import { MdImage } from './MdImage';
 import { parseInline } from './parseInline';
 import { sharedStyles } from '../styles/shared';
 import { decodeEnt } from '../utils/text';
+import { themedStyles } from '../theme/theme';
 
 export function Inline({ text, ctx, center, textStyle }) {
   const groups = useMemo(() => {
@@ -53,10 +54,10 @@ export function Inline({ text, ctx, center, textStyle }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   mdItal: { fontStyle: 'italic' },
   mdStrike: { textDecorationLine: 'line-through' },
   mdInlineCode: { fontFamily: MONO, backgroundColor: '#656c7633', fontSize: 13.6 },
   mdLink: { color: '#4493f8' },
   mdImgRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginVertical: 2, width: '100%' },
-});
+}));

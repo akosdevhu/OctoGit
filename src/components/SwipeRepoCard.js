@@ -11,7 +11,7 @@ export const SwipeRepoCard = React.memo(function SwipeRepoCard({ repo, onPress, 
   const widthRef = useRef(Dimensions.get('window').width);
   const h = useRef({});
   h.current = { repo, onAction, slideOut, onSwipeLock };
-  const spring = () => moveTo(x, { toValue: 0, useNativeDriver: false, speed: 22, bounciness: 6 }).start();
+  const spring = () => moveTo(x, { toValue: 0, useNativeDriver: false, speed: 22, bounciness: 6, restDisplacementThreshold: 0.5, restSpeedThreshold: 0.5 }).start();
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_, g) => g.dx > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.3,

@@ -148,3 +148,29 @@ export function saveUpdateDismissed(tag) {
   if (!UPDATE_DISMISS_FILE) return;
   FS.writeAsStringAsync(UPDATE_DISMISS_FILE, JSON.stringify(String(tag || ''))).catch(() => {});
 }
+
+const LOOK_FILE = FS && FS.documentDirectory ? `${FS.documentDirectory}octogit_look.json` : null;
+
+// { theme: 'original' | 'minimal' | 'custom', custom: { base, look } | null }
+// (a régi mentésben még volt "overrides": az App saját kitté alakítja)
+export async function loadLookPref() {
+  const def = { theme: 'original', custom: null, overrides: {} };
+  if (!LOOK_FILE) return def;
+  try {
+    const info = await FS.getInfoAsync(LOOK_FILE);
+    if (!info.exists) return def;
+    const v = JSON.parse(await FS.readAsStringAsync(LOOK_FILE));
+    return {
+      theme: typeof v.theme === 'string' ? v.theme : 'original',
+      custom: v.custom && typeof v.custom === 'object' && v.custom.look ? v.custom : null,
+      overrides: v.overrides && typeof v.overrides === 'object' ? v.overrides : {},
+    };
+  } catch (e) {
+    return def;
+  }
+}
+
+export function saveLookPref(v) {
+  if (!LOOK_FILE) return;
+  FS.writeAsStringAsync(LOOK_FILE, JSON.stringify({ theme: v.theme, custom: v.custom || null })).catch(() => {});
+}

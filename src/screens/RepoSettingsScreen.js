@@ -1,17 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from '../components/AppAlert';
 import { SetField, SetGroup, SetShell } from '../components/SettingsParts';
 import { Btn } from '../components/ui/Btn';
 import { FluidSwitch } from '../components/ui/FluidSwitch';
 import { T2, tr, useLang } from '../i18n/index';
-import { NAV_GREEN } from '../navigation/CapsuleNav';
 import { ghGet, ghSend } from '../services/githubApi';
 import { ghDelete } from '../services/githubWrite';
 import { sharedStyles } from '../styles/shared';
 import { C, GLASS, SQ } from '../theme/colors';
 import { ic } from '../theme/icons';
+import { themedStyles } from '../theme/theme';
 
 const TOPIC_MAX = 20;
 
@@ -229,7 +229,7 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
         <View style={[sharedStyles.setTopBtn, { minWidth: 92, alignItems: 'flex-end' }]}>
           <Btn style={[styles.saveBtn, off && { opacity: 0.4 }]} onPress={save} activeOpacity={0.8} disabled={off}>
             {busy ? (
-              <ActivityIndicator size="small" color={NAV_GREEN} />
+              <ActivityIndicator size="small" color={C.accent} />
             ) : (
               <Text style={styles.saveBtnText}>{T2('Mentés', 'Save')}</Text>
             )}
@@ -330,15 +330,15 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
           activeOpacity={0.6}
           disabled={confirm.trim() !== curRef.current || off}
         >
-          <Ionicons name="trash-outline" size={18} color="#ff6b6b" />
-          <Text style={{ color: '#ff6b6b', fontSize: 15, fontWeight: '700' }}>{T2('Repó törlése', 'Delete repo')}</Text>
+          <Ionicons name="trash-outline" size={18} color={C.red} />
+          <Text style={{ color: C.red, fontSize: 15, fontWeight: '700' }}>{T2('Repó törlése', 'Delete repo')}</Text>
         </Btn>
       </SetGroup>
     </SetShell>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   saveBtn: {
     backgroundColor: C.btn,
     ...GLASS,
@@ -349,7 +349,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  saveBtnText: { color: '#4ade80', fontSize: 15, lineHeight: 18, fontWeight: '700', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
+  saveBtnText: { color: C.green, fontSize: 15, lineHeight: 18, fontWeight: '700', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   topicPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -371,4 +371,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-});
+}));

@@ -1,21 +1,26 @@
 import React, { useState, useRef, useMemo } from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from '../components/ui/Btn';
 import { MD_MAX_LINES, MONO } from '../config/constants';
-import { tr } from '../i18n/index';
+
+// Alapból a markdown teljes egészében megjelenik. Csak ahol a hívó `pageLines`-t ad (az Explore összecsukható kiadási leírásai), épül fel először ennyi sor, a többi a "Továbbiak" gombra.
+const MD_PAGE_STEP = 700;
+import { T2, tr } from '../i18n/index';
 import { Inline } from './Inline';
 import { MdTable } from './MdTable';
 import { highlightCode } from './highlight';
 import { htmlToMd, mapOutsideFences, splitDetails } from './html';
 import { sharedStyles } from '../styles/shared';
+import { themedStyles } from '../theme/theme';
+import { C } from '../theme/colors';
 
 function MdDetails({ summary, body, ctx }) {
   const [open, setOpen] = useState(false);
   return (
     <View style={styles.mdDetails}>
       <Btn style={styles.mdSummary} onPress={() => setOpen((o) => !o)}>
-        <Ionicons name={open ? 'caret-down' : 'caret-forward'} size={14} color="#f0f6fc" />
+        <Ionicons name={open ? 'caret-down' : 'caret-forward'} size={14} color={C.mdText} />
         <Text style={styles.mdSummaryText}>{summary || tr('Részletek')}</Text>
       </Btn>
       {open && (
@@ -79,7 +84,7 @@ function renderBlocks(text, ctx, kp, tstyle) {
           text={txt}
           ctx={ctx}
           center={center()}
-          textStyle={[styles.mdH, { fontSize: size, lineHeight: Math.round(size * 1.25) }, lv === 6 && { color: '#9198a1' }]}
+          textStyle={[styles.mdH, { fontSize: size, lineHeight: Math.round(size * 1.25) }, lv === 6 && { color: C.mdMuted }]}
         />
       </View>
     );
@@ -250,7 +255,7 @@ function renderBlocks(text, ctx, kp, tstyle) {
         <View key={`${kp}l${k++}`} style={[styles.mdBullet, { paddingLeft: level * 32 }]}>
           <View style={styles.mdMarker}>
             {task !== null ? (
-              <Ionicons name={task ? 'checkbox' : 'square-outline'} size={16} color={task ? '#1f6feb' : '#9198a1'} style={{ marginTop: 4 }} />
+              <Ionicons name={task ? 'checkbox' : 'square-outline'} size={16} color={task ? '#1f6feb' : C.mdMuted} style={{ marginTop: 4 }} />
             ) : (
               <Text style={[sharedStyles.mdP, tstyle]}>{ordered ? `${num}.` : level === 0 ? '•' : level === 1 ? '◦' : '▪'}</Text>
             )}
@@ -270,18 +275,53 @@ function renderBlocks(text, ctx, kp, tstyle) {
   return out;
 }
 
-export function MiniMd({ text, ctx }) {
-  const nodes = useMemo(() => {
-    const segs = splitDetails(String(text || ''));
-    return segs.map((s, idx) =>
+// A szöveget a `limit`-edik sor után az első üres soron vágja el (kódblokk közepén nem), így nem marad félbevágott elem.
+function cutText(text, limit) {
+  const cap = Math.min(limit, MD_MAX_LINES);
+  const lines = text.split('\n');
+  if (lines.length <= cap) return { head: text, more: false };
+  let fence = null;
+  let cut = -1;
+  const stop = Math.min(lines.length, cap + 200);
+  for (let i = 0; i < stop; i++) {
+    const m = lines[i].match(/^\s*(```+|~~~+)/);
+    if (m) {
+      if (!fence) fence = m[1][0];
+      else if (m[1][0] === fence) fence = null;
+    }
+    if (i >= cap && !fence && !lines[i].trim()) {
+      cut = i;
+      break;
+    }
+  }
+  if (cut === -1) cut = Math.min(lines.length, cap);
+  return { head: lines.slice(0, cut).join('\n'), more: cut < lines.length && cut < MD_MAX_LINES };
+}
+
+export function MiniMd({ text, ctx, pageLines }) {
+  const [limit, setLimit] = useState(pageLines || 0);
+  const { nodes, more } = useMemo(() => {
+    const { head, more: hasMore } = limit ? cutText(String(text || ''), limit) : { head: String(text || ''), more: false };
+    const segs = splitDetails(head);
+    const list = segs.map((s, idx) =>
       s.md !== undefined ? (
         <View key={`m${idx}`}>{renderBlocks(mapOutsideFences(s.md, htmlToMd), ctx, `m${idx}`)}</View>
       ) : (
         <MdDetails key={`d${idx}`} summary={s.summary} body={s.body} ctx={ctx} />
       )
     );
-  }, [text, ctx]);
-  return <View style={styles.mdRoot}>{nodes}</View>;
+    return { nodes: list, more: hasMore };
+  }, [text, ctx, limit]);
+  return (
+    <View style={styles.mdRoot}>
+      {nodes}
+      {more && (
+        <Btn style={styles.mdMore} onPress={() => setLimit((n) => n + MD_PAGE_STEP)}>
+          <Text style={styles.mdMoreText}>{T2('Továbbiak', 'Show more')}</Text>
+        </Btn>
+      )}
+    </View>
+  );
 }
 
 export const mdSlug = (t) =>
@@ -294,7 +334,7 @@ export const mdSlug = (t) =>
     .replace(/[^\w\s\-\u00C0-\uFFFF]/g, '')
     .replace(/\s/g, '-');
 
-export function GhReadme({ text, ctx, scrollRef }) {
+export const GhReadme = React.memo(function GhReadme({ text, ctx, scrollRef }) {
   const anchors = useMemo(() => new Map(), [text]);
   const jumpRef = useRef(null);
   jumpRef.current = (raw) => {
@@ -328,26 +368,28 @@ export function GhReadme({ text, ctx, scrollRef }) {
       <MiniMd text={text} ctx={rctx} />
     </View>
   );
-}
+});
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   mdRoot: { width: '100%', overflow: 'hidden' },
-  ghMd: { backgroundColor: '#101010', padding: 16 },
+  ghMd: { backgroundColor: C.card, padding: 16 },
   mdMarker: { width: 32, alignItems: 'flex-end', paddingRight: 8 },
   mdAlert: { borderLeftWidth: 4, paddingVertical: 8, paddingLeft: 16, marginBottom: 16 },
   mdAlertTitle: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
   mdAlertTitleText: { fontSize: 16, fontWeight: '500' },
-  mdH: { color: '#f0f6fc', fontWeight: '600' },
+  mdH: { color: C.mdText, fontWeight: '600' },
   mdHWrap: { marginTop: 24, marginBottom: 16 },
   mdHBorder: { borderBottomWidth: 1, borderColor: 'rgba(61,68,77,0.7)' },
   mdBlock: { marginBottom: 16 },
-  mdQuoteText: { color: '#9198a1' },
+  mdQuoteText: { color: C.mdMuted },
   mdBullet: { flexDirection: 'row', marginVertical: 2 },
-  mdCode: { backgroundColor: '#151b23', borderRadius: 6, marginBottom: 16 },
-  mdCodeText: { color: '#f0f6fc', fontFamily: MONO, fontSize: 13.6, lineHeight: 20 },
-  mdQuote: { borderLeftWidth: 4, borderColor: '#3d444d', paddingLeft: 16, marginBottom: 16 },
-  mdHr: { height: 4, backgroundColor: '#3d444d', marginVertical: 24 },
+  mdCode: { backgroundColor: C.mdCodeBg, borderRadius: 6, marginBottom: 16 },
+  mdCodeText: { color: C.mdText, fontFamily: MONO, fontSize: 13.6, lineHeight: 20 },
+  mdQuote: { borderLeftWidth: 4, borderColor: C.mdBorder, paddingLeft: 16, marginBottom: 16 },
+  mdHr: { height: 4, backgroundColor: C.mdBorder, marginVertical: 24 },
   mdDetails: { marginBottom: 16 },
   mdSummary: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 2 },
-  mdSummaryText: { color: '#f0f6fc', fontSize: 16, flex: 1 },
-});
+  mdSummaryText: { color: C.mdText, fontSize: 16, flex: 1 },
+  mdMore: { alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 9, borderRadius: 18, backgroundColor: C.gray, marginTop: 4, marginBottom: 8 },
+  mdMoreText: { color: C.mdText, fontSize: 14, fontWeight: '600' },
+}), { keepBorders: true });

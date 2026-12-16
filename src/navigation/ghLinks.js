@@ -1,34 +1,50 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Linking } from 'react-native';
 import { GhLinkContext, parseGhUrl } from './ghLinkContext';
-import { OwnerScreen } from '../screens/OwnerScreen';
-import { RepoScreen } from '../screens/RepoScreen';
-import { ThreadScreen } from '../screens/thread/ThreadScreen';
+import { lazyScreen } from '../utils/lazyScreen';
 import { isGhHost, LINKS_IN_APP, openExternal } from '../utils/links';
 
-export function useGhLinks() {
+const OwnerScreen = lazyScreen(() => require('../screens/OwnerScreen').OwnerScreen);
+const RepoScreen = lazyScreen(() => require('../screens/RepoScreen').RepoScreen);
+const ThreadScreen = lazyScreen(() => require('../screens/thread/ThreadScreen').ThreadScreen);
+
+let openCount = 0;
+
+export function useGhLinks(onClosed) {
   const { token, starredSet, onToggleStar } = React.useContext(GhLinkContext);
   const [target, setTarget] = useState(null);
-  const open = useCallback((href) => {
+  // force: a kívülről érkező link akkor is az appban nyílik meg, ha a „linkek az appban” ki van kapcsolva.
+  const open = useCallback((href, force) => {
     const h = String(href || '').trim();
     const full = h.startsWith('//') ? `https:${h}` : h;
-    const t = LINKS_IN_APP ? parseGhUrl(full) : null;
+    const t = force || LINKS_IN_APP ? parseGhUrl(full) : null;
     if (t) {
-      setTarget(t);
+      // Az egyedi szám miatt egy új link mindig friss képernyőt nyit, nem a régit frissíti félig.
+      openCount += 1;
+      setTarget({ ...t, key: openCount });
       return Promise.resolve();
     }
     return isGhHost(full) ? openExternal(full) : Linking.openURL(full);
   }, []);
-  const close = () => setTarget(null);
+  const close = () => {
+    setTarget(null);
+    if (onClosed) onClosed();
+  };
   let layer = null;
   if (target && target.type === 'thread') {
     layer = (
-      <ThreadScreen target={{ owner: target.owner, name: target.name, number: target.number }} token={token} onClose={close} />
+      <ThreadScreen
+        key={target.key}
+        target={{ owner: target.owner, name: target.name, number: target.number, commentId: target.commentId }}
+        token={token}
+        onClose={close}
+      />
     );
   } else if (target && target.type === 'repo') {
     layer = (
-      <RepoScreen
-        repo={{ owner: target.owner, name: target.name, desc: '', lang: '', stars: null, forks: null, isPrivate: false }}
+      <RepoLink
+        key={target.key}
+        target={target}
         token={token}
         starredSet={starredSet}
         onToggleStar={onToggleStar}
@@ -36,36 +52,68 @@ export function useGhLinks() {
       />
     );
   } else if (target && target.type === 'user') {
-    layer = <OwnerScreen login={target.login} token={token} starredSet={starredSet} onToggleStar={onToggleStar} onClose={close} />;
+    layer = (
+      <OwnerScreen key={target.key} login={target.login} token={token} starredSet={starredSet} onToggleStar={onToggleStar} onClose={close} />
+    );
   }
   return { open, layer };
 }
 
-let INITIAL_LINK_DONE = false;
+// A repó objektum csak egyszer készül el, különben a RepoScreen minden újrarajzoláskor elölről töltene.
+function RepoLink({ target, ...props }) {
+  const [repo] = useState(() => ({
+    owner: target.owner,
+    name: target.name,
+    desc: '',
+    lang: '',
+    stars: null,
+    forks: null,
+    isPrivate: false,
+    ...target.extra,
+  }));
+  return <RepoScreen repo={repo} {...props} />;
+}
 
-export function GhIncomingLinks() {
-  const gh = useGhLinks();
-  const openRef = useRef(gh.open);
-  openRef.current = gh.open;
+// A kívülről érkező link itt vár, amíg az app fel nem épül (bejelentkezés, betöltés),
+// és akkor is megmarad, ha a felület közben újraépül. A figyelés az app indulásakor elkezdődik.
+let pending = null;
+let listener = null;
+const receive = (url) => {
+  if (!url || !isGhHost(url)) return;
+  pending = url;
+  if (listener) listener(url);
+};
+Linking.getInitialURL().then(receive).catch(() => {});
+Linking.addEventListener('url', (e) => receive(e && e.url));
+
+export function GhIncomingLinks({ onNotifications }) {
+  const gh = useGhLinks(() => {
+    pending = null;
+  });
+  const handler = useRef(null);
   const lastFwd = useRef({ url: '', t: 0 });
-  useEffect(() => {
-    const go = (u) => {
-      if (!u || !isGhHost(u)) return;
-      if (LINKS_IN_APP && parseGhUrl(u)) {
-        openRef.current(u).catch(() => {});
-        return;
-      }
-      const now = Date.now();
-      if (lastFwd.current.url === u && now - lastFwd.current.t < 4000) return;
-      lastFwd.current = { url: u, t: now };
-      openExternal(u).catch(() => {});
-    };
-    if (!INITIAL_LINK_DONE) {
-      INITIAL_LINK_DONE = true;
-      Linking.getInitialURL().then(go).catch(() => {});
+  handler.current = (u) => {
+    if (parseGhUrl(u)) {
+      gh.open(u, true).catch(() => {});
+      return;
     }
-    const sub = Linking.addEventListener('url', (e) => go(e && e.url));
-    return () => sub.remove();
+    pending = null;
+    if (/github\.com\/notifications/i.test(u) && onNotifications) {
+      onNotifications();
+      return;
+    }
+    // Amit az app nem tud megjeleníteni (pl. beállítások), azt a böngésző kapja.
+    const now = Date.now();
+    if (lastFwd.current.url === u && now - lastFwd.current.t < 4000) return;
+    lastFwd.current = { url: u, t: now };
+    openExternal(u).catch(() => {});
+  };
+  useEffect(() => {
+    listener = (u) => handler.current(u);
+    if (pending) handler.current(pending);
+    return () => {
+      listener = null;
+    };
   }, []);
   return gh.layer;
 }

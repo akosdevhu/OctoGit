@@ -1,29 +1,69 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, ScrollView, Modal, ActivityIndicator } from 'react-native';
 import { appAlert } from '../../components/AppAlert';
 import { HistoryBtns, MdEditor, useMdEditor } from '../../components/editor/MdEditor';
 import { Btn } from '../../components/ui/Btn';
 import { FluidSwitch } from '../../components/ui/FluidSwitch';
-import { tr } from '../../i18n/index';
+import { T2, tr } from '../../i18n/index';
 import { FormShell } from './ThreadParts';
 import { useMe } from './shared';
 import { ghGet, ghGetAll, ghSend } from '../../services/githubApi';
+import { bumpWrapped } from '../../storage/wrapped';
+import { formToBody, getIssueTemplates, initialValues, ISSUE_TYPES, missingField, peekIssueTemplates } from '../../services/issueTemplates';
+import { IssueChooser } from './IssueChooser';
+import { IssueFormFields } from './IssueFormFields';
 import { sharedStyles } from '../../styles/shared';
 import { C } from '../../theme/colors';
 import { withDetail } from '../../utils/errors';
 import { encPath } from '../../utils/path';
 
-export function ThreadComposer({ kind, owner, name, token, info, canPush, ctx, onClose, onDone }) {
+// Új issue esetén előbb a sablonválasztó jön (ha a repónak van sablonja), utána az űrlap.
+export function ThreadComposer(props) {
+  const { kind, owner, name, token, canPush, onClose } = props;
+  const [data, setData] = useState(() => (kind === 'issue' ? peekIssueTemplates(owner, name, token) : null)); // null: még tölt
+  const [picked, setPicked] = useState(undefined); // undefined: még nem választott, null: üres issue
+
+  useEffect(() => {
+    if (kind !== 'issue') return undefined;
+    let alive = true;
+    getIssueTemplates(owner, name, token).then((d) => alive && setData(d));
+    return () => {
+      alive = false;
+    };
+  }, [kind, owner, name, token]);
+
+  if (kind !== 'issue') return <ThreadForm {...props} template={null} />;
+  // Amíg nem tudjuk, van-e sablon, csak egy töltésjelző látszik, választóablak nem.
+  if (!data) {
+    return (
+      <Modal transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color="#fff" />
+        </View>
+      </Modal>
+    );
+  }
+  if (!data.templates.length) return <ThreadForm {...props} template={null} />;
+  if (picked === undefined) return <IssueChooser data={data} canPush={canPush} onPick={setPicked} onClose={onClose} />;
+  return <ThreadForm {...props} template={picked} />;
+}
+
+function ThreadForm({ kind, owner, name, token, info, canPush, ctx, template, onClose, onDone }) {
   const isPr = kind === 'pr';
   const me = useMe();
   const base = `/repos/${owner}/${name}`;
-  const ed = useMdEditor('');
+  const initialBody = (template && template.body) || '';
+  const initialTitle = (template && template.title) || '';
+  const fields = (template && template.fields) || null;
+  const [values, setValues] = useState(() => (fields ? initialValues(fields) : []));
+  const touchedFields = useRef(false);
+  const ed = useMdEditor(initialBody);
   const setBody = ed.setText;
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(initialTitle);
   const touched = useRef(false);
   const [branches, setBranches] = useState([]);
   const [labelList, setLabelList] = useState([]);
-  const [selL, setSelL] = useState(() => new Set());
+  const [selL] = useState(() => new Set((template && template.labels) || []));
   const [assignMe, setAssignMe] = useState(false);
   const defBranch = (info && info.default_branch) || '';
   const [baseB, setBaseB] = useState(defBranch);
@@ -33,6 +73,7 @@ export function ThreadComposer({ kind, owner, name, token, info, canPush, ctx, o
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const alive = useRef(true);
+  const [type, setType] = useState(null);
 
   useEffect(() => {
     alive.current = true;
@@ -97,7 +138,7 @@ export function ThreadComposer({ kind, owner, name, token, info, canPush, ctx, o
     };
   }, [isPr, baseB, head, base, token, setBody]);
 
-  const dirty = !!title.trim() || !!ed.text.trim();
+  const dirty = title !== initialTitle || ed.text !== initialBody || touchedFields.current;
   const close = () => {
     if (!dirty || busy) {
       onClose();
@@ -120,6 +161,11 @@ export function ThreadComposer({ kind, owner, name, token, info, canPush, ctx, o
       setErr('Válaszd ki a forrás ágat.');
       return;
     }
+    const missing = fields ? missingField(fields, values) : null;
+    if (missing) {
+      setErr(`${T2('Töltsd ki ezt a mezőt', 'Please fill in')}: ${missing}`);
+      return;
+    }
     setErr('');
     setBusy(true);
     try {
@@ -134,13 +180,29 @@ export function ThreadComposer({ kind, owner, name, token, info, canPush, ctx, o
           maintainer_can_modify: true,
         });
       } else {
+        const picked = ISSUE_TYPES.find((x) => x.key === type);
+        const labels = new Set(selL);
+        const assignees = new Set((template && template.assignees) || []);
+        if (assignMe && me) assignees.add(me);
+        let finalTitle = t;
+        if (picked && canPush) {
+          // Ha a repóban már van ilyen címke (akár más kis/nagybetűkkel), azt használjuk.
+          const existing = labelList.find((l) => l.name.toLowerCase() === picked.label);
+          labels.add(existing ? existing.name : picked.label);
+        } else if (picked && !t.startsWith('[')) {
+          // Jogosultság nélkül a GitHub eldobja a címkét, ezért a cím elejére kerül a típus.
+          finalTitle = `[${picked.prefix}] ${t}`;
+        }
         res = await ghSend('POST', `${base}/issues`, token, {
-          title: t,
-          body: ed.text,
-          ...(selL.size ? { labels: Array.from(selL) } : {}),
-          ...(assignMe && me ? { assignees: [me] } : {}),
+          title: finalTitle,
+          body: fields ? formToBody(fields, values) : ed.text,
+          // Címkét, felelőst és típust a GitHub csak írási joggal fogad el.
+          ...(canPush && labels.size ? { labels: Array.from(labels) } : {}),
+          ...(canPush && assignees.size ? { assignees: Array.from(assignees) } : {}),
+          ...(canPush && template && template.issueType ? { type: template.issueType } : {}),
         });
       }
+      bumpWrapped(isPr ? 'prs' : 'issues', `${owner}/${name}`);
       onDone(res);
     } catch (e) {
       if (alive.current) {
@@ -161,7 +223,7 @@ export function ThreadComposer({ kind, owner, name, token, info, canPush, ctx, o
   );
 
   return (
-    <FormShell overline={`${owner}/${name}`} title={isPr ? 'Új pull request' : 'Új issue'} onClose={close} headerRight={<HistoryBtns h={ed.hist} />}>
+    <FormShell overline={`${owner}/${name}`} title={isPr ? 'Új pull request' : template ? template.name : 'Új issue'} onClose={close} headerRight={<HistoryBtns h={ed.hist} />}>
       {isPr && (
         <View>
           <Text style={sharedStyles.editLabel}>{tr('Cél ág (base)')}</Text>
@@ -202,6 +264,27 @@ export function ThreadComposer({ kind, owner, name, token, info, canPush, ctx, o
         </View>
       )}
 
+      {!isPr && !template && (
+        <View>
+          <Text style={sharedStyles.editLabel}>{T2('Típus', 'Type')}</Text>
+          <View style={sharedStyles.cmpChips}>
+            {ISSUE_TYPES.map((x) => (
+              <Btn key={x.key} style={[sharedStyles.seg, type === x.key && sharedStyles.segOn]} onPress={() => setType(type === x.key ? null : x.key)}>
+                <View style={sharedStyles.rowCenter}>
+                  <View style={[sharedStyles.thLabelDot, { backgroundColor: x.color }]} />
+                  <Text style={sharedStyles.segText}>{x.name()}</Text>
+                </View>
+              </Btn>
+            ))}
+          </View>
+          {!canPush && !!type && (
+            <Text style={sharedStyles.cmpHint}>
+              {T2('Ebben a repóban nem adhatsz címkét, ezért a típus a cím elejére kerül.', 'You can’t add labels in this repo, so the type goes at the start of the title.')}
+            </Text>
+          )}
+        </View>
+      )}
+
       <Text style={[sharedStyles.editLabel, { marginTop: 12 }]}>{tr('Cím')}</Text>
       <TextInput
         style={sharedStyles.commitInput}
@@ -212,52 +295,35 @@ export function ThreadComposer({ kind, owner, name, token, info, canPush, ctx, o
         }}
         placeholder={tr('Cím')}
         placeholderTextColor={C.dim}
-        autoFocus={!isPr}
       />
 
-      <Text style={sharedStyles.editLabel}>{tr('Leírás')}</Text>
-      <MdEditor ed={ed} ctx={ctx} minHeight={180} placeholder={isPr ? 'Mit változtat ez a pull request?' : 'Írd le a problémát vagy az ötletet…'} />
-
-      {!isPr && canPush && labelList.length > 0 && (
+      {fields ? (
+        <IssueFormFields
+          fields={fields}
+          values={values}
+          ctx={ctx}
+          onChange={(i, v) => {
+            touchedFields.current = true;
+            setValues((cur) => cur.map((x, k) => (k === i ? v : x)));
+          }}
+        />
+      ) : (
         <View>
-          <Text style={[sharedStyles.editLabel, { marginTop: 14 }]}>{tr('Címkék')}</Text>
-          <View style={sharedStyles.cmpChips}>
-            {labelList.map((l) => {
-              const on = selL.has(l.name);
-              return (
-                <Btn
-                  key={l.id}
-                  style={[sharedStyles.seg, on && sharedStyles.segOn]}
-                  onPress={() =>
-                    setSelL((s) => {
-                      const n = new Set(s);
-                      if (n.has(l.name)) n.delete(l.name);
-                      else n.add(l.name);
-                      return n;
-                    })
-                  }
-                >
-                  <View style={sharedStyles.rowCenter}>
-                    <View style={[sharedStyles.thLabelDot, { backgroundColor: `#${l.color || '888888'}` }]} />
-                    <Text style={sharedStyles.segText}>{l.name}</Text>
-                  </View>
-                </Btn>
-              );
-            })}
-          </View>
+        <Text style={sharedStyles.editLabel}>{tr('Leírás')}</Text>
+        <MdEditor ed={ed} ctx={ctx} minHeight={180} placeholder={isPr ? 'Mit változtat ez a pull request?' : 'Írd le a problémát vagy az ötletet…'} />
         </View>
       )}
 
       {!isPr && canPush && !!me && (
         <View style={sharedStyles.switchRow}>
           <Text style={sharedStyles.switchLabel}>{tr('Hozzám rendelem')}</Text>
-          <FluidSwitch value={assignMe} onValueChange={setAssignMe} trackColor={{ false: C.grayHi, true: '#4ade80' }} thumbColor={C.text} />
+          <FluidSwitch value={assignMe} onValueChange={setAssignMe} trackColor={{ false: C.grayHi, true: C.green }} thumbColor={C.thumb} />
         </View>
       )}
       {isPr && (
         <View style={sharedStyles.switchRow}>
           <Text style={sharedStyles.switchLabel}>{tr('Piszkozat pull request')}</Text>
-          <FluidSwitch value={draft} onValueChange={setDraft} trackColor={{ false: C.grayHi, true: '#4ade80' }} thumbColor={C.text} />
+          <FluidSwitch value={draft} onValueChange={setDraft} trackColor={{ false: C.grayHi, true: C.green }} thumbColor={C.thumb} />
         </View>
       )}
 

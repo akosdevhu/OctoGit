@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Image } from 'react-native';
+import { View, Text } from 'react-native';
+import { NetImage } from './ui/NetImage';
 import { demoHue, hslHex, isDemoImg } from './DemoBanner';
 import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
+import { themedStyles } from '../theme/theme';
 
 export function GhAvatar({ uri, login, size, square, style }) {
   const [bad, setBad] = useState(false);
@@ -20,10 +22,10 @@ export function GhAvatar({ uri, login, size, square, style }) {
       </View>
     );
   }
-  return <Image source={{ uri }} style={[styles.ghAvatar, box, style]} onError={() => setBad(true)} />;
+  return <NetImage uri={uri} size={size} style={[styles.ghAvatar, box, style]} onError={() => setBad(true)} />;
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   ghAvatar: { backgroundColor: C.gray },
   ghAvatarFallback: { backgroundColor: C.gray, alignItems: 'center', justifyContent: 'center' },
-});
+}));

@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, StyleSheet, Modal, Pressable, Animated } from 'react-native';
+import { View, Text, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SheetGrab, useSheetDrag } from './SheetGrab';
 import { Btn } from './ui/Btn';
+import { KeyboardLift, SheetBackdrop, SheetModal, SheetScroll, SheetSurface } from './ui/SheetSurface';
 import { EmptyText } from './ui/EmptyText';
 import { T2, tr } from '../i18n/index';
 import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
+import { themedStyles } from '../theme/theme';
 
 export function PinPicker({ visible, repos, pinnedKeys, onToggle, onClose }) {
   const drag = useSheetDrag(onClose, visible);
@@ -22,11 +24,10 @@ export function PinPicker({ visible, repos, pinnedKeys, onToggle, onClose }) {
     { key: 'other', label: T2('Csillagozott és figyelt', 'Starred and watched'), items: list.filter((r) => !r.scope.includes('mine')) },
   ];
   return (
-    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
-      <View style={{ flex: 1 }}>
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.7)', opacity: drag.dim }]} />
-        <Pressable style={{ flex: 1 }} onPress={onClose} />
-        <Animated.View style={[sharedStyles.sheet, { transform: [{ translateY: drag.y }] }]} {...drag.pan.panHandlers}>
+    <SheetModal visible={visible} onClose={onClose} drag={drag}>
+      <KeyboardLift>
+        <SheetBackdrop onPress={onClose} />
+        <SheetSurface style={{ transform: [{ translateY: drag.y }] }} {...drag.pan.panHandlers}>
           <SheetGrab drag={drag} />
           <View style={sharedStyles.rowCenter}>
             <Text style={[sharedStyles.sheetTitle, { flex: 1, marginTop: 0 }]}>{T2('Repók kitűzése', 'Pin repos')}</Text>
@@ -41,7 +42,7 @@ export function PinPicker({ visible, repos, pinnedKeys, onToggle, onClose }) {
             autoCapitalize="none"
             autoCorrect={false}
           />
-          <ScrollView style={[styles.sheetList, { maxHeight: 380 }]} keyboardShouldPersistTaps="handled">
+          <SheetScroll chrome={270} style={styles.sheetList} keyboardShouldPersistTaps="handled">
             {list.length === 0 && <EmptyText>Nincs találat.</EmptyText>}
             {groups.map((g) =>
               g.items.length === 0 ? null : (
@@ -67,18 +68,18 @@ export function PinPicker({ visible, repos, pinnedKeys, onToggle, onClose }) {
                 </View>
               )
             )}
-          </ScrollView>
+          </SheetScroll>
           <Btn style={sharedStyles.primaryBtn} onPress={onClose}>
             <Text style={sharedStyles.primaryBtnText}>{tr('Kész')}</Text>
           </Btn>
-        </Animated.View>
-      </View>
-    </Modal>
+        </SheetSurface>
+      </KeyboardLift>
+    </SheetModal>
   );
 }
 
-const styles = StyleSheet.create({
-  sheetList: { maxHeight: 340, marginTop: 8 },
+const styles = themedStyles(() => ({
+  sheetList: { marginTop: 8 },
   listRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -98,4 +99,4 @@ const styles = StyleSheet.create({
     fontSize: 15,
     marginTop: 12,
   },
-});
+}));

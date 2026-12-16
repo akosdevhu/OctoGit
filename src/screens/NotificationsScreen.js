@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { NotifCard } from '../components/NotifCard';
 import { PullScroll } from '../components/PullScroll';
@@ -6,6 +6,8 @@ import { Chips } from '../components/ui/Chips';
 import { EmptyText } from '../components/ui/EmptyText';
 import { sharedStyles } from '../styles/shared';
 import { BOTTOM_EXTRA, HeaderInsetContext } from '../theme/insets';
+
+const keyOf = (n) => String(n.id);
 
 export function NotificationsScreen({ notifs, onOpenNotif, onToggleDone, doneSet, onToggleImportant, importantSet, refreshing, onRefresh }) {
   const hdrInset = React.useContext(HeaderInsetContext);
@@ -33,36 +35,47 @@ export function NotificationsScreen({ notifs, onOpenNotif, onToggleDone, doneSet
     return n.reason === filter;
   });
 
+  const renderItem = ({ item: n }) => (
+    <View style={sharedStyles.listPad}>
+      <NotifCard
+        n={n}
+        onPress={onOpenNotif}
+        onDone={onToggleDone}
+        done={isDone(n)}
+        keepOnToggle={filter === 'unread'}
+        onToggleImportant={onToggleImportant}
+        important={importantSet.has(String(n.id))}
+        onSwipeLock={setSwiping}
+      />
+    </View>
+  );
+
+  // A FlatList csak akkor rendereli újra a sorokat, ha az adat vagy az extraData változik.
+  const extra = useMemo(() => ({ doneSet, importantSet, filter }), [doneSet, importantSet, filter]);
+  const header = <Chips options={options} value={filter} onChange={setFilter} />;
+
   return (
     <View style={sharedStyles.flex}>
       <PullScroll
+        data={list}
+        extraData={extra}
+        renderItem={renderItem}
+        keyExtractor={keyOf}
+        ListHeaderComponent={header}
+        ListEmptyComponent={
+          <View style={sharedStyles.listPad}>
+            <EmptyText>Nincs itt semmi.</EmptyText>
+          </View>
+        }
+        initialNumToRender={10}
+        maxToRenderPerBatch={8}
+        windowSize={9}
         scrollEnabled={!swiping}
         contentContainerStyle={{ paddingBottom: 120 + BOTTOM_EXTRA }}
         topInset={hdrInset}
         refreshing={refreshing}
         onRefresh={onRefresh}
-      >
-        <Chips options={options} value={filter} onChange={setFilter} />
-        <View style={sharedStyles.listPad}>
-          {list.length === 0 ? (
-            <EmptyText>Nincs itt semmi.</EmptyText>
-          ) : (
-            list.map((n) => (
-              <NotifCard
-                key={n.id}
-                n={n}
-                onPress={onOpenNotif}
-                onDone={onToggleDone}
-                done={isDone(n)}
-                keepOnToggle={filter === 'unread'}
-                onToggleImportant={onToggleImportant}
-                important={importantSet.has(String(n.id))}
-                onSwipeLock={setSwiping}
-              />
-            ))
-          )}
-        </View>
-      </PullScroll>
+      />
     </View>
   );
 }

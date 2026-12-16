@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Platform } from 'react-native';
+import { View, Text, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SvgXml } from 'react-native-svg';
 import { tr } from '../i18n/index';
@@ -9,6 +9,7 @@ import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { encPath, ghRawUrl, isAbsUrl, resolveRepoPath } from '../utils/path';
 import { decodeEnt, escRe } from '../utils/text';
+import { themedStyles } from '../theme/theme';
 
 const svgCache = new Map();
 
@@ -49,7 +50,7 @@ function prepSvg(xml) {
 }
 
 function fetchSvg(clean, ctx) {
-  const key = `${ctx.owner}/${ctx.name}/${ctx.dir}|${clean}`;
+  const key = `${ctx.owner}/${ctx.name}/${ctx.ref || ''}/${ctx.dir}|${clean}`;
   if (svgCache.has(key)) return svgCache.get(key);
   const p = (async () => {
     let xml = null;
@@ -69,7 +70,7 @@ function fetchSvg(clean, ctx) {
       if (!isAbsUrl(clean) || same) {
         const path = same ? resolveRepoPath(same[1], '') : resolveRepoPath(clean, ctx.dir);
         try {
-          xml = await ghGet(`/repos/${ctx.owner}/${ctx.name}/contents/${encPath(path)}`, ctx.token, true);
+          xml = await ghGet(`/repos/${ctx.owner}/${ctx.name}/contents/${encPath(path)}${ctx.ref ? `?ref=${encodeURIComponent(ctx.ref)}` : ''}`, ctx.token, true);
         } catch (e) {
           if (!same) throw e;
         }
@@ -101,7 +102,7 @@ export function MdSvg({ src, alt, width, ctx, center }) {
     return () => {
       alive = false;
     };
-  }, [src, ctx.owner, ctx.name, ctx.dir, ctx.token]);
+  }, [src, ctx.owner, ctx.name, ctx.dir, ctx.token, ctx.ref]);
 
   if (failed) {
     if (BADGE_RE.test(src)) {
@@ -130,7 +131,7 @@ export function MdSvg({ src, alt, width, ctx, center }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   mdBadge: { backgroundColor: C.gray, borderRadius: 6, paddingVertical: 3, paddingHorizontal: 8, maxWidth: '100%' },
   mdBadgeText: { color: C.soft, fontSize: 11, fontWeight: '700' },
-});
+}));

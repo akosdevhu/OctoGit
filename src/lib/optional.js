@@ -6,17 +6,27 @@ try {
   SafeAreaLib = null;
 }
 
-let BlurLib = null;
+// Material 3 komponensek (Switch, Searchbar, Chip, BottomNavigation, TouchableRipple, ...).
+// Telepítés: npx expo install react-native-paper react-native-safe-area-context
+export let PaperLib = null;
 
 try {
-  BlurLib = require('expo-blur');
+  PaperLib = require('react-native-paper');
 } catch (e) {
-  BlurLib = null;
+  PaperLib = null;
 }
 
-export const BlurView = BlurLib && BlurLib.BlurView ? BlurLib.BlurView : null;
+// expo-image: memória- és lemezgyorsítótár, dekódolás háttérszálon. Ha nincs telepítve, marad a sima RN Image.
+// Telepítés: npx expo install expo-image
+let ExpoImageLib = null;
 
-export const BlurTarget = BlurLib && BlurLib.BlurTargetView ? BlurLib.BlurTargetView : null;
+try {
+  ExpoImageLib = require('expo-image');
+} catch (e) {
+  ExpoImageLib = null;
+}
+
+export const ExpoImage = ExpoImageLib && ExpoImageLib.Image ? ExpoImageLib.Image : null;
 
 export let FS = null;
 
@@ -44,4 +54,22 @@ try {
   ExpoUpdates = require('expo-updates');
 } catch (e) {
   ExpoUpdates = null;
+}
+
+// Material You (Android 12+): a rendszer háttérkép-alapú színei. Dev buildben működik (nem Expo Go).
+// Telepítés: npx expo install @pchmn/expo-material3-theme
+export let MaterialYouLib = null;
+
+try {
+  MaterialYouLib = require('@pchmn/expo-material3-theme');
+} catch (e) {
+  MaterialYouLib = null;
+}
+// Fájl megosztása (iOS-en a mentés innen indul). Telepítés: npx expo install expo-sharing
+export let ExpoSharing = null;
+
+try {
+  ExpoSharing = require('expo-sharing');
+} catch (e) {
+  ExpoSharing = null;
 }

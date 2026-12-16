@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from './ui/Btn';
 import { tr } from '../i18n/index';
@@ -10,18 +10,19 @@ import { ic } from '../theme/icons';
 import { fmt, fmtDate, fmtSize } from '../utils/format';
 import { openExternal } from '../utils/links';
 import { encPath } from '../utils/path';
+import { noBorders, themedStyles } from '../theme/theme';
 
 function RelBadges({ r, latest }) {
   return (
     <>
       {latest && (
-        <View style={[styles.relBadge, { borderColor: '#4ade80' }]}>
-          <Text style={[styles.relBadgeText, { color: '#4ade80' }]}>{tr('Legújabb')}</Text>
+        <View style={[styles.relBadge, { borderColor: C.green }]}>
+          <Text style={[styles.relBadgeText, { color: C.green }]}>{tr('Legújabb')}</Text>
         </View>
       )}
       {!!r.prerelease && (
-        <View style={[styles.relBadge, { borderColor: '#ffb74d' }]}>
-          <Text style={[styles.relBadgeText, { color: '#ffb74d' }]}>{tr('Előzetes')}</Text>
+        <View style={[styles.relBadge, { borderColor: C.orange }]}>
+          <Text style={[styles.relBadgeText, { color: C.orange }]}>{tr('Előzetes')}</Text>
         </View>
       )}
       {!!r.draft && (
@@ -72,6 +73,7 @@ export function ReleasesBox({ releases, latest, onAll, onOpen }) {
         <View style={{ flex: 1 }} />
         <Ionicons name="chevron-forward" size={16} color={C.muted} />
       </Btn>
+      {!!cur && noBorders() && <View style={styles.relDivider} />}
       {!!cur && <ReleaseRow r={cur} latest={!!latest && latest.id === cur.id} first={false} onPress={() => onOpen(cur.id)} />}
     </View>
   );
@@ -130,7 +132,7 @@ export function ReleaseDetail({ r, latest, repoUrl, ctx, hideHead, onEdit }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   relEditBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.gray, borderRadius: SQ, paddingVertical: 10, marginBottom: 12 },
   relEditText: { color: C.text, fontSize: 14, fontWeight: '700' },
   relName: { color: C.text, fontSize: 16, fontWeight: '800', flexShrink: 1, marginRight: 8 },
@@ -147,4 +149,6 @@ const styles = StyleSheet.create({
   relDl: { flexDirection: 'row', alignItems: 'center', gap: 3, marginLeft: 10 },
   relDlText: { color: C.muted, fontSize: 12.5, fontWeight: '600' },
   relNameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-});
+  // Material 3: a keretek ki vannak szedve, ezért a fejléc és a legújabb kiadás közé külön elválasztó kerül (M3 inset divider, outline variant).
+  relDivider: { height: 1, backgroundColor: C.mdBorder, marginHorizontal: 14 },
+}));

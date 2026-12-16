@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Text, StyleSheet, Animated } from 'react-native';
+import { Text, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from './ui/Btn';
 import { tr } from '../i18n/index';
 import { C, GLASS, SQ } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { moveTo } from '../theme/motion';
+import { themedStyles } from '../theme/theme';
 
 export const StarButton = React.memo(function StarButton({ starred, onPress, style }) {
   const on = useRef(new Animated.Value(starred ? 1 : 0)).current;
@@ -76,7 +77,7 @@ export const StarButton = React.memo(function StarButton({ starred, onPress, sty
   );
 });
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   starBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -89,4 +90,4 @@ const styles = StyleSheet.create({
   },
   starFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: SQ, backgroundColor: C.btnHi },
   starBtnText: { color: C.text, fontSize: 12, fontWeight: '700' },
-});
+}));

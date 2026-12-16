@@ -1,24 +1,25 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, Animated, PanResponder, Easing } from 'react-native';
+import { View, Text, Animated, PanResponder, Easing } from 'react-native';
 import { GlassSheen } from '../glass/GlassSheen';
 import { Btn } from './Btn';
 import { tr } from '../../i18n/index';
 import { makePillEngine } from '../../navigation/CapsuleNav';
 import { sharedStyles } from '../../styles/shared';
 import { C, GLASS } from '../../theme/colors';
-import { DepthContext, FLAT_SHADOW } from '../../theme/motion';
+import { FLAT_SHADOW } from '../../theme/motion';
+import { isM3, noBorders, themedStyles, useDepth } from '../../theme/theme';
 
-const SEG_PAD = 4;
-
-const SEG_H = 36;
-
-const SEG_GROW = 3;
+// Klasszikus kit: 44 dp-s tálca 4 dp-s belső margóval, a csúszka nő érintésre.
+// Material 3: 40 dp-s körvonalas szegmentált gomb (1 dp keret), a kijelölt rész secondaryContainer, nincs növekedés.
+const geoFor = (m3) => ({ pad: m3 ? 0 : 4, h: m3 ? 38 : 36, grow: m3 ? 0 : 3, border: m3 ? 2 : 0 });
 
 export const SegmentedPill = React.memo(function SegmentedPill({ options, onChange, onDrag, ctl, getInit }) {
-  const depthOn = React.useContext(DepthContext).on;
+  const depthOn = useDepth('seg');
+  const m3 = isM3('seg');
+  const { pad: SEG_PAD, h: SEG_H, grow: SEG_GROW, border } = geoFor(m3);
   const [w, setW] = useState(0);
   const n = options.length;
-  const segW = Math.max(0, w - 2 * SEG_PAD) / n;
+  const segW = Math.max(0, w - 2 * SEG_PAD - border) / n;
   const grow = useRef(new Animated.Value(0)).current;
   const animGrow = (to) => Animated.timing(grow, { toValue: to, duration: 140, useNativeDriver: false }).start();
   const pillL = useRef(new Animated.Value(SEG_PAD)).current;
@@ -92,7 +93,7 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
   return (
     <View style={styles.segWrap}>
       <View
-        style={styles.segPill}
+        style={[styles.segPill, m3 && styles.segPillM3, m3 && noBorders() && { borderWidth: 1, borderColor: 'transparent' }]}
         onLayout={(e) => setW(e.nativeEvent.layout.width)}
         {...pan.panHandlers}
         onTouchStart={() => animGrow(1)}
@@ -119,12 +120,12 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
               },
             ]}
           >
-            <GlassSheen r={40} size={{ w: Math.max(w, 480), h: SEG_H + 2 * SEG_GROW + 3 }} />
+            <GlassSheen r={40} part="seg" size={{ w: Math.max(w, 480), h: SEG_H + 2 * SEG_GROW + 3, rest: SEG_H }} />
           </Animated.View>
         )}
         {options.map((o, i) => (
           <Btn key={o.key} style={styles.segItem} onPress={() => onChange(i)} activeOpacity={0.8}>
-            <Text numberOfLines={1} style={sharedStyles.segText}>{tr(o.label)}</Text>
+            <Text numberOfLines={1} style={[sharedStyles.segText, m3 && styles.segTextM3]}>{tr(o.label)}</Text>
             <Animated.View
               key={depthOn ? 'g' : 'f'}
               pointerEvents="none"
@@ -133,7 +134,7 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
                 { opacity: tp.interpolate({ inputRange: [i - 1, i, i + 1], outputRange: [0, 1, 0], extrapolate: 'clamp' }) },
               ]}
             >
-              <Text numberOfLines={1} style={[sharedStyles.segText, styles.segTextOn]}>{tr(o.label)}</Text>
+              <Text numberOfLines={1} style={[sharedStyles.segText, m3 && styles.segTextM3, styles.segTextOn]}>{tr(o.label)}</Text>
             </Animated.View>
           </Btn>
         ))}
@@ -142,11 +143,20 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
   );
 });
 
-const styles = StyleSheet.create({
-  segWrap: { paddingHorizontal: 14, paddingTop: 14, paddingBottom: 10 },
-  segPill: { flexDirection: 'row', height: 44, borderRadius: 22, backgroundColor: C.gray, padding: 4 },
-  segThumb: { position: 'absolute', borderRadius: 40, backgroundColor: C.btnHi, ...GLASS },
-  segItem: { flex: 1, alignItems: 'center', justifyContent: 'center', zIndex: 2, elevation: 4 },
+const styles = themedStyles(() => ({
+  segWrap: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8 },
+  segPill: {
+    flexDirection: 'row',
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: C.gray,
+    padding: 4,
+  },
+  segPillM3: { height: 40, padding: 0, backgroundColor: noBorders() ? C.gray : 'transparent', borderWidth: 1, borderColor: C.mdBorder },
+  segTextM3: { fontWeight: '500', fontSize: 14, letterSpacing: 0.1, color: C.soft },
+  segThumb: { position: 'absolute', borderRadius: 40, backgroundColor: isM3('seg') ? C.btn : C.btnHi, ...(isM3('seg') ? null : GLASS) },
+  // Saját lekerekítés: a nyomás-hullám és az állapotréteg a pirulát követi, nem téglalapot rajzol.
+  segItem: { flex: 1, alignItems: 'center', justifyContent: 'center', zIndex: 2, elevation: 4, borderRadius: 40, backgroundColor: 'transparent' },
   segOnLayer: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
   segTextOn: { color: C.text },
-});
+}));

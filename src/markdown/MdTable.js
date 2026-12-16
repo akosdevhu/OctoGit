@@ -1,7 +1,9 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, ScrollView } from 'react-native';
 import { Inline } from './Inline';
 import { sharedStyles } from '../styles/shared';
+import { themedStyles } from '../theme/theme';
+import { C } from '../theme/colors';
 
 const mdPlainCell = (s) =>
   String(s || '')
@@ -111,11 +113,11 @@ export function MdTable({ head, rows, aligns, ctx }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   mdCell: { fontSize: 16, lineHeight: 24 },
-  mdTrAlt: { backgroundColor: '#151b23' },
-  mdTableWrap: { borderWidth: 1, borderColor: '#3d444d' },
-  mdTr: { flexDirection: 'row', borderBottomWidth: 1, borderColor: '#3d444d' },
-  mdTrHead: { backgroundColor: '#101010' },
-  mdTd: { paddingVertical: 6, paddingHorizontal: 13, borderRightWidth: 1, borderColor: '#3d444d' },
-});
+  mdTrAlt: { backgroundColor: C.mdCodeBg },
+  mdTableWrap: { borderWidth: 1, borderColor: C.mdBorder },
+  mdTr: { flexDirection: 'row', borderBottomWidth: 1, borderColor: C.mdBorder },
+  mdTrHead: { backgroundColor: C.card },
+  mdTd: { paddingVertical: 6, paddingHorizontal: 13, borderRightWidth: 1, borderColor: C.mdBorder },
+}), { keepBorders: true });

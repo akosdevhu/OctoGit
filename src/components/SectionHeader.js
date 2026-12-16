@@ -1,11 +1,12 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from './ui/Btn';
 import { tr } from '../i18n/index';
 import { sharedStyles } from '../styles/shared';
 import { C, GLASS, SQ } from '../theme/colors';
 import { ic } from '../theme/icons';
+import { themedStyles } from '../theme/theme';
 
 export function SectionHeader({ title, action, onAction, extraLabel, extraIcon, onExtra }) {
   return (
@@ -29,7 +30,7 @@ export function SectionHeader({ title, action, onAction, extraLabel, extraIcon, 
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   linkBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -41,4 +42,4 @@ const styles = StyleSheet.create({
     paddingRight: 8,
     paddingVertical: 6,
   },
-});
+}));

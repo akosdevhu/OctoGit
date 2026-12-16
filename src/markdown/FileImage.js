@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ActivityIndicator, Image } from 'react-native';
+import { View, ActivityIndicator, Image } from 'react-native';
 import { C } from '../theme/colors';
+import { themedStyles } from '../theme/theme';
 
 export function FileImage({ uri }) {
   const [ratio, setRatio] = useState(null);
@@ -22,6 +23,6 @@ export function FileImage({ uri }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   fileImgBox: { backgroundColor: C.card, borderRadius: 14, padding: 8, overflow: 'hidden' },
-});
+}));

@@ -2,7 +2,6 @@ import React, { useRef, useEffect } from 'react';
 import { View, Text, Animated, Image, Easing } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { OCTO_SPRITE, OCTO_SPRITE_RATIO } from '../assets';
-import { PULL_GREEN } from './PullScroll';
 import { C } from '../theme/colors';
 
 // Indításkori „token keresése” képernyő: pulzáló polip + forgó gyűrű + felirat, hogy látszódjon, mi történik
@@ -39,7 +38,7 @@ export function BootLoader({ label }) {
               cx={D / 2}
               cy={D / 2}
               r={R}
-              stroke={PULL_GREEN}
+              stroke={C.accent}
               strokeWidth={3}
               strokeLinecap="round"
               fill="none"

@@ -24,6 +24,8 @@ const SCOPES = ['repo', 'read:user', 'read:org', 'notifications'];
 
 // A backend címe (worker.js), csak az 1) módhoz kell
 const EXCHANGE_URL = 'https://octogit-login.octoleader.workers.dev/exchange';
+// A megújítás ugyanazon a workeren van (/refresh)
+const REFRESH_URL = EXCHANGE_URL.replace(/\/exchange$/, '/refresh');
 
 // Az app sémája: egyeznie kell az app.json "scheme" értékével
 // és a GitHub OAuth App "Authorization callback URL"-jével: octogit://auth
@@ -63,12 +65,163 @@ export async function getStoredToken() {
   throw lastErr || new Error('secure_store_unavailable');
 }
 
-async function saveToken(token) {
-  await SecureStore.setItemAsync(TOKEN_KEY, token, STORE_OPTS);
+const REASON_KEY = 'last_logout_reason';
+const LOGIN_KEY = 'last_login_info';
+const REFRESH_KEY = 'github_refresh_token';
+const EXPIRES_KEY = 'github_token_expires_at';
+
+// Elmenti az access tokent, és ha a GitHub lejáró tokent adott, a refresh tokent és a lejárat idejét is.
+async function saveTokens(data) {
+  await SecureStore.setItemAsync(TOKEN_KEY, data.access_token, STORE_OPTS);
+  try {
+    if (data.refresh_token) {
+      await SecureStore.setItemAsync(REFRESH_KEY, data.refresh_token, STORE_OPTS);
+      if (data.expires_in) {
+        await SecureStore.setItemAsync(EXPIRES_KEY, String(Date.now() + Number(data.expires_in) * 1000));
+      } else {
+        await SecureStore.deleteItemAsync(EXPIRES_KEY);
+      }
+    } else {
+      await SecureStore.deleteItemAsync(REFRESH_KEY);
+      await SecureStore.deleteItemAsync(EXPIRES_KEY);
+    }
+  } catch (e) {}
+}
+
+// Belépés után: tokenek mentése + debug adat (mikor, melyik token, kaptunk-e refresh tokent)
+async function saveLogin(data) {
+  await saveTokens(data);
+  try {
+    await SecureStore.setItemAsync(
+      LOGIN_KEY,
+      `${new Date().toISOString()} ...${data.access_token.slice(-4)} (lejárat: ${
+        data.expires_in ? data.expires_in + ' mp' : 'nincs'
+      }, refresh token: ${data.refresh_token ? 'van' : 'nincs'})`
+    );
+  } catch (e) {}
 }
 
 export async function signOut() {
   await SecureStore.deleteItemAsync(TOKEN_KEY);
+  try {
+    await SecureStore.deleteItemAsync(REFRESH_KEY);
+    await SecureStore.deleteItemAsync(EXPIRES_KEY);
+    await SecureStore.deleteItemAsync(LOGIN_KEY);
+  } catch (e) {}
+}
+
+// ---------- Token megújítás (lejáró tokenek: 8 óra, a refresh token 6 hónap) ----------
+
+const refreshListeners = new Set();
+// Ha a token megújult, értesíti az appot (fn(újToken)); visszaad egy leiratkozó függvényt.
+export function onTokenRefreshed(fn) {
+  refreshListeners.add(fn);
+  return () => {
+    refreshListeners.delete(fn);
+  };
+}
+
+export async function hasRefreshToken() {
+  try {
+    return !!(await SecureStore.getItemAsync(REFRESH_KEY));
+  } catch (e) {
+    return false;
+  }
+}
+
+let refreshing = null;
+// Egyszerre csak egy megújítás futhat (a refresh token egyszer használatos).
+// Visszaad: { ok: true, token } vagy { ok: false, retry, reason }
+//   retry = true: átmeneti hiba (hálózat, szerverhiba) – NEM kell kijelentkeztetni.
+export function refreshAccessToken() {
+  if (!refreshing) {
+    refreshing = doRefresh().finally(() => {
+      refreshing = null;
+    });
+  }
+  return refreshing;
+}
+
+async function doRefresh() {
+  let rt;
+  try {
+    rt = await SecureStore.getItemAsync(REFRESH_KEY);
+  } catch (e) {
+    return { ok: false, retry: true, reason: 'store_unavailable' };
+  }
+  if (!rt) return { ok: false, retry: false, reason: 'no_refresh_token' };
+
+  let res;
+  try {
+    res = await fetch(REFRESH_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: rt }),
+    });
+  } catch (e) {
+    return { ok: false, retry: true, reason: 'network' };
+  }
+
+  let data = null;
+  try {
+    data = await res.json();
+  } catch (e) {}
+
+  if (data && data.access_token) {
+    try {
+      await saveTokens(data);
+    } catch (e) {}
+    refreshListeners.forEach((fn) => {
+      try {
+        fn(data.access_token);
+      } catch (e) {}
+    });
+    return { ok: true, token: data.access_token };
+  }
+  if (res.status >= 500) return { ok: false, retry: true, reason: `http_${res.status}` };
+  if (!data) return { ok: false, retry: false, reason: `http_${res.status}` };
+  return { ok: false, retry: false, reason: data.error || 'refresh_failed' };
+}
+
+// A mentett token; ha lejárt vagy 10 percen belül lejár, előbb megújítja.
+// Ugyanúgy hibát dob, mint a getStoredToken, ha a tár nem olvasható.
+export async function ensureFreshToken() {
+  const token = await getStoredToken();
+  if (!token) return null;
+  let exp = 0;
+  try {
+    exp = Number((await SecureStore.getItemAsync(EXPIRES_KEY)) || 0);
+  } catch (e) {}
+  if (exp && Date.now() > exp - 10 * 60 * 1000) {
+    const r = await refreshAccessToken();
+    if (r.ok) return r.token;
+    // sikertelen megújítás: a régi tokent adjuk vissza, a 401-et a tokenReallyInvalid kezeli
+  }
+  return token;
+}
+
+// Debug: az automatikus kijelentkeztetés okának elmentése.
+// requireLogin = true: csak akkor ment, ha volt már belépés (ne jelezzen első indításkor).
+export async function setLogoutReason(reason, requireLogin) {
+  try {
+    const login = await SecureStore.getItemAsync(LOGIN_KEY);
+    if (requireLogin && !login) return;
+    await SecureStore.setItemAsync(
+      REASON_KEY,
+      `${new Date().toISOString()} | ${reason} | belépés: ${login || 'ismeretlen (régi token)'}`
+    );
+  } catch (e) {}
+}
+
+// Kiolvassa és törli a legutóbbi kijelentkeztetés okát (null, ha nincs).
+export async function popLogoutReason() {
+  try {
+    const v = await SecureStore.getItemAsync(REASON_KEY);
+    if (v) await SecureStore.deleteItemAsync(REASON_KEY);
+    return v;
+  } catch (e) {
+    return null;
+  }
 }
 
 // ---------- 1) Böngészős belépés (kód + PKCE, a secretet a backend tartja) ----------
@@ -105,7 +258,7 @@ export async function signInWithBrowser() {
   if (!data.access_token) {
     return { ok: false, reason: data.error || 'no_token' };
   }
-  await saveToken(data.access_token);
+  await saveLogin(data);
   return { ok: true, token: data.access_token };
 }
 
@@ -141,7 +294,7 @@ export async function signInWithDeviceFlow(onCode) {
     }).then((r) => r.json());
 
     if (poll.access_token) {
-      await saveToken(poll.access_token);
+      await saveLogin(poll);
       return { ok: true, token: poll.access_token };
     }
     if (poll.error === 'authorization_pending') continue;

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from '../ui/Btn';
 import { tr } from '../../i18n/index';
@@ -7,6 +7,8 @@ import { MiniMd } from '../../markdown/renderBlocks';
 import { sharedStyles } from '../../styles/shared';
 import { C, SQ } from '../../theme/colors';
 import { ic } from '../../theme/icons';
+import { themedStyles } from '../../theme/theme';
+import { ListInput } from './ListInput';
 
 export function useTextHistory(text, setText) {
   const s = useRef(null);
@@ -114,7 +116,21 @@ export function useMdEditor(initial) {
     setTimeout(() => alive.current && setForceSel(null), 200);
     if (ref.current && ref.current.focus) ref.current.focus();
   };
-  return { text, setText, sel, setSel, forceSel, fmt, ref, hist };
+  // Szöveg beszúrása a kurzorhoz (pl. feltöltött kép vagy fájl hivatkozása).
+  const insert = (snip) => {
+    const a = Math.min(sel.start, text.length);
+    const b = Math.min(sel.end, text.length);
+    const before = text.slice(0, a);
+    const after = text.slice(b);
+    const ins = (before && !before.endsWith('\n') ? '\n' : '') + snip + (after && !after.startsWith('\n') ? '\n' : '');
+    const pos = before.length + ins.length;
+    hist.mark();
+    setText(before + ins + after);
+    setSel({ start: pos, end: pos });
+    setForceSel({ start: pos, end: pos });
+    setTimeout(() => alive.current && setForceSel(null), 200);
+  };
+  return { text, setText, sel, setSel, forceSel, fmt, insert, ref, hist };
 }
 
 export function MdEditor({ ed, placeholder, minHeight, ctx, autoFocus }) {
@@ -139,7 +155,7 @@ export function MdEditor({ ed, placeholder, minHeight, ctx, autoFocus }) {
       {mode === 'write' ? (
         <View>
           <MdToolbar onFmt={ed.fmt} />
-          <TextInput
+          <ListInput
             ref={ed.ref}
             style={[sharedStyles.editInput, { minHeight: mh, marginTop: 6 }]}
             value={ed.text}
@@ -261,8 +277,8 @@ export function MdToolbar({ onFmt }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   mdToolbar: { marginTop: 8, flexGrow: 0 },
   mdTool: { minWidth: 38, height: 36, paddingHorizontal: 8, borderRadius: SQ, backgroundColor: C.gray, alignItems: 'center', justifyContent: 'center' },
   mdToolText: { color: C.text, fontSize: 15 },
-});
+}));

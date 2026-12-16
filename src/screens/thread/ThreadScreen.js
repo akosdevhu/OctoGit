@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, Modal, ActivityIndicator } from 'react-native';
+import { View, Text, Modal, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from '../../components/AppAlert';
 import { ListSheet } from '../../components/ListSheet';
@@ -22,13 +22,19 @@ import { errText, withDetail } from '../../utils/errors';
 import { agoStr } from '../../utils/format';
 import { openExternal } from '../../utils/links';
 import { apiToHtml, encPath } from '../../utils/path';
+import { isDemoRepo } from '../../services/demo/demoData';
+import { useInsets } from '../../theme/insets';
+import { themedStyles } from '../../theme/theme';
 
 export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) {
+  // A telefon alsó navigációs sávjának (gombok vagy gesztuscsík) magassága.
+  const insets = useInsets();
+  const navBottom = insets ? insets.bottom : 0;
   const me = useMe();
   const { owner, name } = target;
   const base = `/repos/${owner}/${name}`;
   const [number, setNumber] = useState(target.number || null);
-  const [latestId, setLatestId] = useState(null);
+  const [latestId, setLatestId] = useState(target.commentId || null);
   const [issue, setIssue] = useState(null);
   const [pr, setPr] = useState(null);
   const [events, setEvents] = useState([]);
@@ -175,7 +181,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
   }, [tab, files, number, base, token]);
 
   useEffect(() => {
-    if (didScroll.current || loading || !issue || !target.notif) return;
+    if (didScroll.current || loading || !issue || !(target.notif || target.commentId)) return;
     didScroll.current = true;
     setTimeout(() => {
       const sc = scrollRef.current;
@@ -184,7 +190,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
       if (y != null) sc.scrollTo({ y: Math.max(0, (posRef.current.top || 0) + (posRef.current.tl || 0) + y - 10), animated: false });
       else sc.scrollToEnd({ animated: false });
     }, 400);
-  }, [loading, issue, target.notif, latestId]);
+  }, [loading, issue, target.notif, target.commentId, latestId]);
 
   const ctx = useMemo(
     () => ({
@@ -300,48 +306,48 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
     const A = B((ev.actor && ev.actor.login) || 'ghost');
     switch (ev.event) {
       case 'labeled':
-        return { icon: 'pricetag-outline', color: '#4ade80', node: L(<>{A} címkét adott hozzá: {B(ev.label && ev.label.name)}</>, <>{A} added the {B(ev.label && ev.label.name)} label</>) };
+        return { icon: 'pricetag-outline', color: C.green, node: L(<>{A} címkét adott hozzá: {B(ev.label && ev.label.name)}</>, <>{A} added the {B(ev.label && ev.label.name)} label</>) };
       case 'unlabeled':
         return { icon: 'pricetag-outline', color: C.muted, node: L(<>{A} eltávolította a címkét: {B(ev.label && ev.label.name)}</>, <>{A} removed the {B(ev.label && ev.label.name)} label</>) };
       case 'assigned': {
         const a = ev.assignee && ev.assignee.login;
         const self = a && ev.actor && a === ev.actor.login;
-        return { icon: 'person-add-outline', color: '#4ade80', node: self ? L(<>{A} magához rendelte</>, <>{A} self-assigned this</>) : L(<>{A} hozzárendelte: {B(a)}</>, <>{A} assigned {B(a)}</>) };
+        return { icon: 'person-add-outline', color: C.green, node: self ? L(<>{A} magához rendelte</>, <>{A} self-assigned this</>) : L(<>{A} hozzárendelte: {B(a)}</>, <>{A} assigned {B(a)}</>) };
       }
       case 'unassigned':
         return { icon: 'person-remove-outline', color: C.muted, node: L(<>{A} levette a hozzárendelést: {B(ev.assignee && ev.assignee.login)}</>, <>{A} unassigned {B(ev.assignee && ev.assignee.login)}</>) };
       case 'closed':
-        return { icon: 'checkmark-circle-outline', color: isPr ? '#ff6b6b' : '#b388ff', node: L(<>{A} lezárta</>, <>{A} closed this</>) };
+        return { icon: 'checkmark-circle-outline', color: isPr ? C.red : C.purple, node: L(<>{A} lezárta</>, <>{A} closed this</>) };
       case 'reopened':
-        return { icon: 'refresh-outline', color: '#4ade80', node: L(<>{A} újranyitotta</>, <>{A} reopened this</>) };
+        return { icon: 'refresh-outline', color: C.green, node: L(<>{A} újranyitotta</>, <>{A} reopened this</>) };
       case 'merged':
-        return { icon: 'git-merge-outline', color: '#b388ff', node: L(<>{A} egyesítette a pull requestet</>, <>{A} merged this pull request</>) };
+        return { icon: 'git-merge-outline', color: C.purple, node: L(<>{A} egyesítette a pull requestet</>, <>{A} merged this pull request</>) };
       case 'renamed':
         return { icon: 'create-outline', color: C.muted, node: L(<>{A} átnevezte: „{ev.rename && ev.rename.from}” → „{B(ev.rename && ev.rename.to)}”</>, <>{A} renamed this from “{ev.rename && ev.rename.from}” to “{B(ev.rename && ev.rename.to)}”</>) };
       case 'review_requested': {
         const r = (ev.requested_reviewer && ev.requested_reviewer.login) || (ev.requested_team && ev.requested_team.name);
-        return { icon: 'eye-outline', color: '#b388ff', node: L(<>{A} review-t kért: {B(r)}</>, <>{A} requested a review from {B(r)}</>) };
+        return { icon: 'eye-outline', color: C.purple, node: L(<>{A} review-t kért: {B(r)}</>, <>{A} requested a review from {B(r)}</>) };
       }
       case 'review_request_removed': {
         const r = (ev.requested_reviewer && ev.requested_reviewer.login) || (ev.requested_team && ev.requested_team.name);
         return { icon: 'eye-off-outline', color: C.muted, node: L(<>{A} visszavonta a review kérést: {B(r)}</>, <>{A} removed the review request for {B(r)}</>) };
       }
       case 'ready_for_review':
-        return { icon: 'git-pull-request-outline', color: '#4ade80', node: L(<>{A} véglegesítette (kész a review-ra)</>, <>{A} marked this as ready for review</>) };
+        return { icon: 'git-pull-request-outline', color: C.green, node: L(<>{A} véglegesítette (kész a review-ra)</>, <>{A} marked this as ready for review</>) };
       case 'convert_to_draft':
         return { icon: 'git-pull-request-outline', color: C.muted, node: L(<>{A} piszkozattá alakította</>, <>{A} marked this as a draft</>) };
       case 'head_ref_force_pushed':
-        return { icon: 'git-branch-outline', color: '#ffb74d', node: L(<>{A} force-pusholt az ágra</>, <>{A} force-pushed the branch</>) };
+        return { icon: 'git-branch-outline', color: C.orange, node: L(<>{A} force-pusholt az ágra</>, <>{A} force-pushed the branch</>) };
       case 'head_ref_deleted':
         return { icon: 'trash-outline', color: C.muted, node: L(<>{A} törölte az ágat</>, <>{A} deleted the branch</>) };
       case 'head_ref_restored':
-        return { icon: 'git-branch-outline', color: '#4ade80', node: L(<>{A} visszaállította az ágat</>, <>{A} restored the branch</>) };
+        return { icon: 'git-branch-outline', color: C.green, node: L(<>{A} visszaállította az ágat</>, <>{A} restored the branch</>) };
       case 'milestoned':
-        return { icon: 'flag-outline', color: '#4da3ff', node: L(<>{A} mérföldkőhöz adta: {B(ev.milestone && ev.milestone.title)}</>, <>{A} added this to the {B(ev.milestone && ev.milestone.title)} milestone</>) };
+        return { icon: 'flag-outline', color: C.blue, node: L(<>{A} mérföldkőhöz adta: {B(ev.milestone && ev.milestone.title)}</>, <>{A} added this to the {B(ev.milestone && ev.milestone.title)} milestone</>) };
       case 'demilestoned':
         return { icon: 'flag-outline', color: C.muted, node: L(<>{A} levette a mérföldkőről: {B(ev.milestone && ev.milestone.title)}</>, <>{A} removed this from the {B(ev.milestone && ev.milestone.title)} milestone</>) };
       case 'locked':
-        return { icon: 'lock-closed-outline', color: '#ffb74d', node: L(<>{A} zárolta a beszélgetést</>, <>{A} locked the conversation</>) };
+        return { icon: 'lock-closed-outline', color: C.orange, node: L(<>{A} zárolta a beszélgetést</>, <>{A} locked the conversation</>) };
       case 'unlocked':
         return { icon: 'lock-open-outline', color: C.muted, node: L(<>{A} feloldotta a beszélgetést</>, <>{A} unlocked the conversation</>) };
       case 'cross-referenced': {
@@ -374,7 +380,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
           token={token}
           reactBase={`${base}/issues/comments/${ev.id}`}
           onMenu={openMenu}
-          tint={latestId === ev.id ? '#4da3ff' : undefined}
+          tint={latestId === ev.id ? C.blue : undefined}
           onLayout={(e) => {
             posRef.current[`c${ev.id}`] = e.nativeEvent.layout.y;
           }}
@@ -384,8 +390,8 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
     if (ev.event === 'reviewed') {
       const s = String(ev.state || '').toLowerCase();
       const map = {
-        approved: { icon: 'checkmark-circle-outline', color: '#4ade80', hu: 'jóváhagyta', en: 'approved these changes' },
-        changes_requested: { icon: 'close-circle-outline', color: '#ff6b6b', hu: 'változtatást kért', en: 'requested changes' },
+        approved: { icon: 'checkmark-circle-outline', color: C.green, hu: 'jóváhagyta', en: 'approved these changes' },
+        changes_requested: { icon: 'close-circle-outline', color: C.red, hu: 'változtatást kért', en: 'requested changes' },
         dismissed: { icon: 'remove-circle-outline', color: C.muted, hu: 'review elvetve', en: 'review dismissed' },
         commented: { icon: 'chatbubble-outline', color: C.muted, hu: 'review-t írt', en: 'reviewed' },
       };
@@ -424,7 +430,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
                 token={token}
                 reactBase={`${base}/pulls/comments/${cm.id}`}
                 onMenu={openMenu}
-                tint={latestId === cm.id ? '#4da3ff' : undefined}
+                tint={latestId === cm.id ? C.blue : undefined}
                 onLayout={(e) => {
                   posRef.current[`c${cm.id}`] = e.nativeEvent.layout.y;
                 }}
@@ -586,7 +592,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
                   <Ionicons
                     name={checks.bad ? 'close-circle' : checks.wait ? 'time-outline' : 'checkmark-circle'}
                     size={19}
-                    color={checks.bad ? '#ff6b6b' : checks.wait ? '#ffd54f' : '#4ade80'}
+                    color={checks.bad ? C.red : checks.wait ? C.yellow : C.green}
                   />
                   <Text style={[sharedStyles.thBoxText, { flex: 1 }]}>
                     {checks.bad
@@ -600,7 +606,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
               )}
               {isPr && (reviews.approved > 0 || reviews.changes > 0) && (
                 <View style={sharedStyles.thBox}>
-                  <Ionicons name="eye-outline" size={18} color={reviews.changes ? '#ff6b6b' : '#4ade80'} />
+                  <Ionicons name="eye-outline" size={18} color={reviews.changes ? C.red : C.green} />
                   <Text style={[sharedStyles.thBoxText, { flex: 1 }]}>
                     {[
                       reviews.changes ? `${reviews.changes} ${T2('változtatást kért', 'requested changes')}` : '',
@@ -695,8 +701,8 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
           )}
         </PullScroll>
 
-        {!!issue && !error && !!token && (
-          <View style={styles.thBar}>
+        {!!issue && !error && (!!token || isDemoRepo(owner, name)) && (
+          <View style={[styles.thBar, { paddingBottom: 10 + navBottom }]}>
             {issue.locked && !canPush ? (
               <View style={[styles.thReply, { opacity: 0.6 }]}>
                 <Ionicons name="lock-closed-outline" size={17} color={ic('lock-closed-outline')} />
@@ -771,14 +777,14 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   thTitle: { color: C.text, fontSize: 22, fontWeight: '800', lineHeight: 28 },
   thSubRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 10, marginBottom: 14 },
   thBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
   thBadgeText: { color: '#000', fontSize: 12.5, fontWeight: '800' },
   thSub: { color: C.muted, fontSize: 13 },
   thBranchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  thBranch: { color: '#4da3ff', fontFamily: MONO, fontSize: 12.5, backgroundColor: C.gray, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden', flexShrink: 1 },
+  thBranch: { color: C.blue, fontFamily: MONO, fontSize: 12.5, backgroundColor: C.gray, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, overflow: 'hidden', flexShrink: 1 },
   thLabels: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
   thLabel: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, paddingHorizontal: 9, paddingVertical: 3 },
   thLabelText: { color: C.text, fontSize: 12.5, fontWeight: '600' },
@@ -791,6 +797,6 @@ const styles = StyleSheet.create({
   thReply: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.gray, borderRadius: SQ, paddingHorizontal: 16, paddingVertical: 12 },
   thReplyText: { color: C.muted, fontSize: 14.5 },
   evBold: { color: C.text, fontWeight: '800' },
-  diffStatAdd: { color: '#4ade80', fontSize: 12, fontWeight: '700' },
-  diffStatDel: { color: '#ff6b6b', fontSize: 12, fontWeight: '700' },
-});
+  diffStatAdd: { color: C.green, fontSize: 12, fontWeight: '700' },
+  diffStatDel: { color: C.red, fontSize: 12, fontWeight: '700' },
+}));

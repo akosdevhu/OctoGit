@@ -3,6 +3,7 @@ import {
   View,
   Text,
   ScrollView,
+  FlatList,
   StyleSheet,
   Platform,
   Pressable,
@@ -15,11 +16,8 @@ import { Ionicons } from '@expo/vector-icons';
 import Svg, { Circle } from 'react-native-svg';
 import { T2 } from '../i18n/index';
 import { sharedStyles } from '../styles/shared';
-import { C } from '../theme/colors';
-
-export const PULL_GREEN = '#4ade80';
-
-const PULL_TRIGGER = 46;
+import { C } from '../theme/colors';const PULL_TRIGGER = 46;
+import { themedStyles } from '../theme/theme';
 
 const PULL_TRIGGER_IOS = 70;
 
@@ -53,7 +51,7 @@ function PullIndicator({ pull, out, spin, top = 0 }) {
     return () => loop.stop();
   }, [spin]); // eslint-disable-line react-hooks/exhaustive-deps
   const arc = pull.interpolate({ inputRange: [0, 1], outputRange: [PULL_RING_C * 0.92, PULL_RING_C * 0.34], extrapolate: 'clamp' });
-  const stroke = pull.interpolate({ inputRange: [0.55, 1], outputRange: ['rgba(255,255,255,0.45)', PULL_GREEN], extrapolate: 'clamp' });
+  const stroke = pull.interpolate({ inputRange: [0.55, 1], outputRange: ['rgba(255,255,255,0.45)', C.accent], extrapolate: 'clamp' });
   return (
     <Animated.View
       pointerEvents="none"
@@ -167,7 +165,7 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
       wasSpin.current = false;
       lockAt.current = Date.now();
       dragVal.current = 0;
-      Animated.timing(out, { toValue: 1, duration: 220, delay: PULL_EXIT_DELAY, useNativeDriver: false }).start(({ finished }) => {
+      Animated.timing(out, { toValue: 1, duration: 220, delay: PULL_EXIT_DELAY, useNativeDriver: true }).start(({ finished }) => {
         if (finished) {
           pull.setValue(0);
           out.setValue(0);
@@ -181,11 +179,13 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
     if (chipRef.current === v) return;
     chipRef.current = v;
     setChipOn(v);
-    Animated.timing(chipA, { toValue: v ? 1 : 0, duration: 160, useNativeDriver: false }).start();
+    Animated.timing(chipA, { toValue: v ? 1 : 0, duration: 160, useNativeDriver: true }).start();
   };
   const refreshNow = () => {
     showChip(false);
-    if (inner.current && inner.current.scrollTo) inner.current.scrollTo({ y: 0, animated: true });
+    const n = inner.current;
+    if (n && n.scrollToOffset) n.scrollToOffset({ offset: 0, animated: true });
+    else if (n && n.scrollTo) n.scrollTo({ y: 0, animated: true });
     setTimeout(() => alive.current && triggerRef.current(), 380);
   };
   const setRefs = useCallback(
@@ -246,30 +246,33 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
     }
   };
 
+  // Ha `data` van megadva, FlatList (virtualizált lista) renderel, különben ScrollView.
+  const Scroller = rest.data ? FlatList : ScrollView;
   const ccs = [rest.contentContainerStyle, topInset ? { paddingTop: topInset } : null];
   const sInsets = topInset ? { top: topInset } : undefined;
   if (!onRefresh) {
     return (
-      <ScrollView ref={ref} {...rest} contentContainerStyle={ccs} scrollIndicatorInsets={sInsets} onScroll={onScroll}>
+      <Scroller ref={ref} {...rest} contentContainerStyle={ccs} scrollIndicatorInsets={sInsets} onScroll={onScroll}>
         {children}
-      </ScrollView>
+      </Scroller>
     );
   }
   const sv = (
-    <ScrollView
+    <Scroller
       ref={setRefs}
       style={sharedStyles.flex}
       {...rest}
       contentContainerStyle={ccs}
       scrollIndicatorInsets={sInsets}
       onScroll={handleScroll}
-      scrollEventThrottle={rest.scrollEventThrottle || 16}
+      // iOS-en a húzás-jelzőhöz 16 ms kell; Androidon csak a "Frissítés" gomb figyeli a görgetést, ott ritkább esemény elég.
+      scrollEventThrottle={rest.scrollEventThrottle || (ios ? 16 : 48)}
       refreshControl={
         ios ? <RefreshControl refreshing={spin} onRefresh={() => triggerRef.current()} tintColor="transparent" colors={['transparent']} progressBackgroundColor="transparent" /> : undefined
       }
     >
       {children}
-    </ScrollView>
+    </Scroller>
   );
   return (
     <View style={[sharedStyles.flex, style, { overflow: 'hidden' }]} {...(ios ? {} : pan.panHandlers)}>
@@ -292,7 +295,7 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
   );
 });
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   pullWrap: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center', zIndex: 10, elevation: 10 },
   pullDisc: {
     width: PULL_D,
@@ -317,4 +320,4 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.14)',
   },
   pullChipText: { color: C.soft, fontSize: 12.5, fontWeight: '600', marginLeft: 5 },
-});
+}));

@@ -1,23 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  ScrollView,
-  StyleSheet,
-  Platform,
-  Modal,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Image,
-} from 'react-native';
+import { View, Text, TextInput, ScrollView, Platform, Modal, ActivityIndicator, KeyboardAvoidingView, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from '../components/AppAlert';
 import { applyMdFormat, HistoryBtns, MdToolbar, useTextHistory } from '../components/editor/MdEditor';
 import { Btn } from '../components/ui/Btn';
 import { FluidSwitch } from '../components/ui/FluidSwitch';
 import { RELEASE_FILE_MAX, UPLOAD_FILE_MAX, UPLOAD_FILES_MAX } from '../config/constants';
-import { tr } from '../i18n/index';
+import { T2, tr } from '../i18n/index';
 import { MiniMd } from '../markdown/renderBlocks';
 import { ghGet, ghSend } from '../services/githubApi';
 import { commitFiles, ghDelete, putNew, uploadAsset } from '../services/githubWrite';
@@ -30,6 +19,8 @@ import { commitErr, NO_WRITE } from '../utils/errors';
 import { fmtSize } from '../utils/format';
 import { joinPath, validPath } from '../utils/path';
 import { fixRelImgs, localRelImgs, relImgUrl } from '../utils/releaseImages';
+import { isM3, themedStyles } from '../theme/theme';
+import { ListInput } from '../components/editor/ListInput';
 
 export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, branch, dir, onClose, onDone, onReleased }) {
   const isEdit = kind === 'release' && !!rel;
@@ -56,6 +47,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
   const [busy, setBusy] = useState('');
   const [progress, setProgress] = useState('');
   const [err, setErr] = useState('');
+  const [tplBusy, setTplBusy] = useState(false);
   const created = useRef(null);
   const uploaded = useRef(new Set());
   const alive = useRef(true);
@@ -478,6 +470,68 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
     }
   };
 
+  // Az előző (közzétett) kiadás keresése. Az előzetes kiadás is számít, a piszkozat nem.
+  // Közzétett kiadás szerkesztésekor csak a nála régebbiek jöhetnek szóba.
+  const findPrevRelease = async () => {
+    const list = await ghGet(`/repos/${owner}/${name}/releases?per_page=30`, token);
+    const time = (r) => Date.parse(r.published_at || r.created_at) || 0;
+    const selfId = isEdit ? rel.id : created.current && created.current.id;
+    const before = isEdit && !rel.draft ? time(rel) : Infinity;
+    return (Array.isArray(list) ? list : [])
+      .filter((r) => !r.draft && r.id !== selfId && time(r) < before)
+      .sort((a, b) => time(b) - time(a))[0];
+  };
+
+  const applyTemplate = (text) => {
+    if (!alive.current) return;
+    histNotes.mark();
+    setNotes(text);
+    setSel({ start: text.length, end: text.length });
+    setMode('write');
+  };
+
+  const usePrevNotes = async () => {
+    if (busy || tplBusy) return;
+    setTplBusy(true);
+    try {
+      const prev = await findPrevRelease();
+      if (!alive.current) return;
+      const title1 = T2('Előző kiadás', 'Previous release');
+      if (!prev) {
+        appAlert(title1, T2('Még nincs előző kiadás, amit mintának lehetne használni.', 'There is no previous release to use as a template yet.'));
+        return;
+      }
+      const text = String(prev.body || '').replace(/\r\n/g, '\n');
+      const tagName = prev.tag_name || prev.name || '';
+      if (!text.trim()) {
+        appAlert(title1, T2(`A(z) ${tagName} kiadásnak nincs leírása.`, `Release ${tagName} has no description.`));
+        return;
+      }
+      const current = formRef.current.notes;
+      if (!current.trim() || current === text) {
+        applyTemplate(text);
+        return;
+      }
+      appAlert(
+        T2('Lecseréled a leírást?', 'Replace the description?'),
+        T2(`A mostani szöveg helyére a(z) ${tagName} kiadás leírása kerül.`, `Your current text will be replaced with the description of ${tagName}.`),
+        [
+          { text: tr('Mégse'), style: 'cancel' },
+          { text: T2('Lecserélés', 'Replace'), onPress: () => applyTemplate(text) },
+        ]
+      );
+    } catch (e) {
+      if (alive.current) appAlert(T2('Előző kiadás', 'Previous release'), T2('Nem sikerült betölteni az előző kiadást.', 'Could not load the previous release.'));
+    } finally {
+      if (alive.current) setTplBusy(false);
+    }
+  };
+
+  // Orion Store: egyelőre csak helyőrző, a tényleges működés később kerül ide.
+  const sendToOrion = () => {
+    appAlert('Orion Store', T2('Ez a funkció hamarosan érkezik.', 'This feature is coming soon.'));
+  };
+
   const applyFormat = (k) => {
     histNotes.mark();
     const r = applyMdFormat(notes, sel, k);
@@ -602,9 +656,9 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
           <Ionicons name="document-outline" size={18} color={ic('document-outline')} />
         )}
         <Text style={sharedStyles.fileName} numberOfLines={1}>{f.name}</Text>
-        {!!fs && fs.st === 'up' && <Text style={[sharedStyles.relAssetSize, { color: '#4ade80' }]}>{`${Math.round((fs.pct || 0) * 100)}%`}</Text>}
-        {!!fs && fs.st === 'done' && <Ionicons name="checkmark-circle" size={16} color="#4ade80" />}
-        {!!fs && fs.st === 'err' && <Text style={[sharedStyles.relAssetSize, { color: '#ff6b6b' }]}>{tr('hiba')}</Text>}
+        {!!fs && fs.st === 'up' && <Text style={[sharedStyles.relAssetSize, { color: C.green }]}>{`${Math.round((fs.pct || 0) * 100)}%`}</Text>}
+        {!!fs && fs.st === 'done' && <Ionicons name="checkmark-circle" size={16} color={C.green} />}
+        {!!fs && fs.st === 'err' && <Text style={[sharedStyles.relAssetSize, { color: C.red }]}>{tr('hiba')}</Text>}
         {!!f.size && <Text style={sharedStyles.relAssetSize}>{fmtSize(f.size)}</Text>}
         <Btn style={sharedStyles.miniBtn} onPress={() => removeFile(f)}>
           <Ionicons name="close" size={16} color={ic('close')} />
@@ -634,6 +688,13 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
     </View>
   );
 
+  const orionBtn = (
+    <Btn style={[sharedStyles.cmpGhost, styles.cmpOrion, !!busy && { opacity: 0.6 }]} onPress={() => !busy && sendToOrion()}>
+      <Ionicons name="storefront-outline" size={18} color={C.text} />
+      <Text style={sharedStyles.cmpGhostText}>Send it to Orion Store</Text>
+    </Btn>
+  );
+
   const commitBox = (
     <View style={styles.cmpCommit}>
       <Text style={styles.cmpCommitTitle}>{tr('Commit változtatások')}</Text>
@@ -644,7 +705,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
         placeholder={defMsg}
         placeholderTextColor={C.dim}
       />
-      <TextInput
+      <ListInput
         style={[sharedStyles.commitInput, { minHeight: 74, textAlignVertical: 'top' }]}
         value={desc}
         onChangeText={setDesc}
@@ -709,7 +770,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
                 {kind === 'file' && (
                   <View>
                     <Text style={sharedStyles.editLabel}>{tr('Tartalom')}</Text>
-                    <TextInput
+                    <ListInput
                       style={[sharedStyles.editInput, { minHeight: 240 }]}
                       value={content}
                       onChangeText={setContent}
@@ -778,6 +839,14 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
                     )}
                   </Btn>
                 </View>
+                <Btn style={[styles.cmpTpl, tplBusy && { opacity: 0.6 }]} onPress={usePrevNotes}>
+                  {tplBusy ? (
+                    <ActivityIndicator size="small" color={C.muted} />
+                  ) : (
+                    <Ionicons name="copy-outline" size={16} color={C.blue} />
+                  )}
+                  <Text style={styles.cmpLinkText}>{T2('Előző kiadás leírása mintának', 'Use previous release as template')}</Text>
+                </Btn>
                 <View style={sharedStyles.mdTabRow}>
                   <Btn style={[sharedStyles.seg, mode === 'write' && sharedStyles.segOn]} onPress={() => setMode('write')}>
                     <Text style={sharedStyles.segText}>{tr('Írás')}</Text>
@@ -795,7 +864,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
                 {mode === 'write' ? (
                   <View>
                     <MdToolbar onFmt={applyFormat} />
-                    <TextInput
+                    <ListInput
                       ref={notesRef}
                       style={[sharedStyles.editInput, { minHeight: 160, marginTop: 6 }]}
                       value={notes}
@@ -863,8 +932,8 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
                       setPre(v);
                       if (v) setLatest(false);
                     }}
-                    trackColor={{ false: C.grayHi, true: '#4ade80' }}
-                    thumbColor={C.text}
+                    trackColor={{ false: C.grayHi, true: C.green }}
+                    thumbColor={C.thumb}
                   />
                 </View>
                 <View style={sharedStyles.switchRow}>
@@ -873,8 +942,8 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
                     value={latest && !pre}
                     disabled={pre}
                     onValueChange={setLatest}
-                    trackColor={{ false: C.grayHi, true: '#4ade80' }}
-                    thumbColor={C.text}
+                    trackColor={{ false: C.grayHi, true: C.green }}
+                    thumbColor={C.thumb}
                   />
                 </View>
 
@@ -900,9 +969,10 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
                         )}
                       </Btn>
                     )}
+                    {orionBtn}
                     <Btn style={[styles.cmpDanger, !!busy && { opacity: 0.6 }]} onPress={delRelease}>
                       {busy === 'delete' ? (
-                        <ActivityIndicator size="small" color="#ff6b6b" />
+                        <ActivityIndicator size="small" color={C.red} />
                       ) : (
                         <Text style={styles.cmpDangerText}>{tr('Kiadás törlése')}</Text>
                       )}
@@ -927,6 +997,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
                         <Text style={sharedStyles.cmpGhostText}>{tr('Piszkozat mentése')}</Text>
                       )}
                     </Btn>
+                    {orionBtn}
                   </View>
                 )}
               </View>
@@ -943,7 +1014,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   cmpPathRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -981,7 +1052,21 @@ const styles = StyleSheet.create({
   cmpBranchText: { color: C.soft, fontSize: 13, flex: 1 },
   cmpLabelRow: { flexDirection: 'row', alignItems: 'center', marginTop: 14 },
   cmpLink: { paddingVertical: 4, paddingHorizontal: 4 },
-  cmpLinkText: { color: '#4da3ff', fontSize: 13, fontWeight: '700' },
-  cmpDanger: { borderWidth: 1, borderColor: '#7a2a2a', borderRadius: SQ, padding: 14, alignItems: 'center', marginTop: 10 },
-  cmpDangerText: { color: '#ff6b6b', fontWeight: '700', fontSize: 15 },
-});
+  cmpLinkText: { color: C.blue, fontSize: 13, fontWeight: '700' },
+  cmpTpl: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: C.gray,
+    borderRadius: SQ,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    marginTop: 8,
+    marginBottom: 10,
+  },
+  cmpOrion: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
+  cmpDanger: { borderWidth: 1, borderColor: isM3('btn') ? C.mdBorder : '#7a2a2a', borderRadius: SQ, ...(isM3('btn') ? { minHeight: 40, paddingVertical: 10, paddingHorizontal: 24, justifyContent: 'center' } : { padding: 14 }), alignItems: 'center', marginTop: 10 },
+  cmpDangerText: { color: C.red, fontWeight: isM3('btn') ? '500' : '700', fontSize: isM3('btn') ? 14 : 15, letterSpacing: isM3('btn') ? 0.1 : 0 },
+}));

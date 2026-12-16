@@ -14,25 +14,48 @@ export class ApiError extends Error {
   }
 }
 
+// Feltételes lekérés (ETag): ha az adat nem változott, a GitHub üres 304-es választ ad.
+// Ez nem számít bele a rate limitbe, és szinte semmi adatot nem visz át (kevesebb rádió-, JSON- és CPU-használat).
+// A gyorsítótár csak memóriában él, a tokenhez kötött, így kijelentkezés/fiókváltás után nem szivárog át.
+const etagCache = new Map();
+const ETAG_MAX = 40;
+
 async function gh(token, path, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase();
+  const cacheable = method === 'GET';
+  const hit = cacheable ? etagCache.get(path) : null;
+  const valid = hit && hit.token === token ? hit : null;
   const res = await fetch(API + path, {
     ...options,
     headers: {
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${token}`,
       'X-GitHub-Api-Version': '2022-11-28',
+      ...(valid ? { 'If-None-Match': valid.etag } : {}),
       ...(options.headers || {}),
     },
   });
-  if (res.status === 401) throw new AuthError('unauthorized');
+  if (res.status === 304 && valid) return valid.data;
+  if (res.status === 401) {
+    etagCache.clear();
+    throw new AuthError('unauthorized');
+  }
   if (!res.ok) throw new ApiError(res.status);
   const text = await res.text();
   if (!text) return null;
+  let data = null;
   try {
-    return JSON.parse(text);
+    data = JSON.parse(text);
   } catch {
     return null;
   }
+  const etag = cacheable && res.headers && res.headers.get ? res.headers.get('etag') : null;
+  if (etag && data !== null) {
+    etagCache.delete(path);
+    etagCache.set(path, { token, etag, data });
+    if (etagCache.size > ETAG_MAX) etagCache.delete(etagCache.keys().next().value);
+  }
+  return data;
 }
 
 // ---------- Segédek ----------
@@ -143,6 +166,12 @@ export async function loadAll(token) {
     repos: Array.from(byId.values()),
     notifs: (notifs || []).map(mapNotif),
   };
+}
+
+// Csak az értesítések (háttérfrissítéshez): a profilt és a repókat ilyenkor nem használja senki, ezért nem is töltjük le.
+export async function loadNotifs(token) {
+  const notifs = await gh(token, '/notifications?all=true&per_page=50');
+  return { notifs: (notifs || []).map(mapNotif) };
 }
 
 export async function markThreadRead(token, id) {

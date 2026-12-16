@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { OCTOGIT_LOGO } from '../assets';
+import { OCTO_SPRITE, OCTO_SPRITE_RATIO } from '../assets';
 import { FeedCard } from '../components/FeedCard';
 import { SetGroup, SetShell } from '../components/SettingsParts';
 import { Btn } from '../components/ui/Btn';
@@ -69,7 +69,7 @@ export function AboutScreen({ visible, onClose, token, starredSet, onToggleStar,
   return (
     <SetShell visible={visible} title={tr('Névjegy')} onClose={onClose} grow>
       <View style={{ alignItems: 'center', marginTop: 8, marginBottom: 26 }}>
-        <Image source={OCTOGIT_LOGO} style={{ width: 84, height: 84 }} resizeMode="contain" />
+        <Image source={OCTO_SPRITE} style={{ width: 84, height: Math.round(84 * OCTO_SPRITE_RATIO) }} resizeMode="contain" />
         <Text style={sharedStyles.profileName}>Octogit</Text>
         <Text style={[sharedStyles.profileLogin, { textAlign: 'center', paddingHorizontal: 32 }]}>
           {T2('Saját GitHub-kliens telefonra.', 'A GitHub client for your phone.')}

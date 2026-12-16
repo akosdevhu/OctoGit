@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, ActivityIndicator } from 'react-native';
 import { SetField, SetGroup, SetShell } from './SettingsParts';
 import { Btn } from './ui/Btn';
 import { FluidSwitch } from './ui/FluidSwitch';
 import { T2, tr } from '../i18n/index';
 import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
+import { themedStyles } from '../theme/theme';
 
 export function NewRepoModal({ visible, onClose, onCreate }) {
   const [name, setName] = useState('');
@@ -76,8 +77,8 @@ export function NewRepoModal({ visible, onClose, onCreate }) {
           <FluidSwitch
             value={isPrivate}
             onValueChange={setIsPrivate}
-            trackColor={{ false: C.grayHi, true: '#4ade80' }}
-            thumbColor={C.text}
+            trackColor={{ false: C.grayHi, true: C.green }}
+            thumbColor={C.thumb}
           />
         </View>
       </SetGroup>
@@ -86,6 +87,6 @@ export function NewRepoModal({ visible, onClose, onCreate }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   setTopText: { color: C.text, fontSize: 16, fontWeight: '500' },
-});
+}));

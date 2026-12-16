@@ -1,23 +1,13 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  ScrollView,
-  StyleSheet,
-  Platform,
-  Modal,
-  ActivityIndicator,
-  Image,
-  Keyboard,
-  Dimensions,
-} from 'react-native';
+import { View, Text, TextInput, ScrollView, Platform, Modal, ActivityIndicator, Keyboard, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { starRepo, unstarRepo } from '../../github';
 import { AddMenu } from '../components/AddMenu';
 import { appAlert } from '../components/AppAlert';
 import { isDemoImg } from '../components/DemoBanner';
 import { PullScroll } from '../components/PullScroll';
+import { NetImage } from '../components/ui/NetImage';
+import { ORION_PURPLE, OrionSheet } from '../components/OrionSheet';
 import { ReleaseDetail, ReleaseRow, ReleasesBox } from '../components/ReleaseParts';
 import { StarButton } from '../components/StarButton';
 import { WatchSwipe } from '../components/WatchSwipe';
@@ -33,14 +23,16 @@ import {
   MONO,
 } from '../config/constants';
 import { AText } from '../i18n/hooks';
-import { tr } from '../i18n/index';
+import { T2, tr } from '../i18n/index';
 import { FileImage } from '../markdown/FileImage';
 import { loadRepoImage } from '../markdown/images';
 import { GhReadme } from '../markdown/renderBlocks';
 import { GhLinkContext, parseGhUrl } from '../navigation/ghLinkContext';
 import { useGhLinks } from '../navigation/ghLinks';
 import { OwnerScreen } from './OwnerScreen';
+import { lazyScreen } from '../utils/lazyScreen';
 import { RepoComposer } from './RepoComposer';
+import { getIssueTemplates } from '../services/issueTemplates';
 import { ThreadComposer } from './thread/ThreadComposer';
 import { ThreadList } from './thread/ThreadList';
 import { ThreadScreen } from './thread/ThreadScreen';
@@ -56,9 +48,18 @@ import { fmt } from '../utils/format';
 import { openExternal } from '../utils/links';
 import { encPath, parentDir, resolveRepoPath } from '../utils/path';
 import { escRe } from '../utils/text';
+import { themedStyles } from '../theme/theme';
+import { ListInput } from '../components/editor/ListInput';
+
+// Lusta betöltés: a csillagozók listája maga is repó- és profilképernyőket nyit, így nincs körkörös import.
+const ProfileListScreen = lazyScreen(() => require('./ProfileListScreen').ProfileListScreen);
 
 export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fromOwner }) {
   const { owner, name } = repo || {};
+  // Az issue sablonokat előre letöltjük, hogy az „új issue” gombnál ne kelljen rájuk várni.
+  useEffect(() => {
+    if (owner && name) getIssueTemplates(owner, name, token);
+  }, [owner, name, token]);
   useEffect(() => {
     trackRepoView(owner, name);
   }, [owner, name]);
@@ -83,10 +84,12 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [composer, setComposer] = useState(null);
+  const [orionOpen, setOrionOpen] = useState(false);
   const [thread, setThread] = useState(null);
   const [listView, setListView] = useState(null);
   const [cnt, setCnt] = useState({ issue: null, pr: null });
   const [ownerOpen, setOwnerOpen] = useState(false);
+  const [starsOpen, setStarsOpen] = useState(false);
   const [starLocal, setStarLocal] = useState(null);
   const [starBase, setStarBase] = useState(null);
   const { watchedSet: ctxWatched, onToggleWatch: ctxToggleWatch } = React.useContext(GhLinkContext);
@@ -116,7 +119,11 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
   const actions = useRef({});
   const scrollRef = useRef(null);
   const [editMode, setEditMode] = useState('write');
-  const [editSel, setEditSel] = useState({ start: 0, end: 0 });
+  // A kijelölés csak a formázó gombok megnyomásakor kell, ezért ref: a kurzor mozgatása nem rajzolja újra a képernyőt.
+  const editSelRef = useRef({ start: 0, end: 0 });
+  const setEditSel = (v) => {
+    editSelRef.current = v;
+  };
   const [editForceSel, setEditForceSel] = useState(null);
   const editRef = useRef(null);
   const editAlive = useRef(true);
@@ -235,6 +242,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     setReadme(null);
     setReleases([]);
     setRelView(null);
+    setOrionOpen(false);
     setFile(null);
     setEditing(false);
     loadDir('');
@@ -251,6 +259,8 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
         else if (repo.relTag && l.some((r) => r.tag_name === repo.relTag)) {
           const hit = l.find((r) => r.tag_name === repo.relTag);
           setRelView({ all: true, id: hit.id });
+        } else if (repo.relAll) {
+          setRelView({ all: true });
         } else if (repo.relLatest) {
           const lr = l.find((r) => !r.prerelease && !r.draft) || l[0];
           if (lr) setRelView({ all: true, id: lr.id });
@@ -368,11 +378,18 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     else if (!/^[a-z][a-z0-9+.-]*:/i.test(h) && !h.startsWith('//')) rel = resolveRepoPath(h, dir);
     if (rel === null) {
       const pt = parseGhUrl(h.startsWith('//') ? `https:${h}` : h);
-      if (pt && pt.type === 'repo' && pt.owner.toLowerCase() === String(owner).toLowerCase() && pt.name.toLowerCase() === String(name).toLowerCase()) return;
+      if (pt && pt.type === 'repo' && !pt.extra && pt.owner.toLowerCase() === String(owner).toLowerCase() && pt.name.toLowerCase() === String(name).toLowerCase()) return;
       gh.open(h).catch(() => {});
     } else actions.current.openPath(rel);
   };
   actions.current = { openPath };
+
+  // Linkből érkezve rögtön a kért fájlra / mappára vagy az issue-listára ugrunk.
+  useEffect(() => {
+    if (!repo) return;
+    if (repo.initialPath) actions.current.openPath(repo.initialPath);
+    if (repo.list) setListView(repo.list);
+  }, [repo]);
 
   const demoWrite = !token && isDemoRepo(owner, name);
   const canPush = !!(info && info.permissions && info.permissions.push && (token || demoWrite));
@@ -380,7 +397,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
 
   const applyEditFormat = (k) => {
     draftHist.mark();
-    const r = applyMdFormat(draft, editSel, k);
+    const r = applyMdFormat(draft, editSelRef.current, k);
     setDraft(r.text);
     setEditSel({ start: r.start, end: r.end });
     setEditForceSel({ start: r.start, end: r.end });
@@ -541,6 +558,11 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     [owner, name, token, dir]
   );
 
+  // A fájllista sorai csak akkor rajzolódnak újra, ha a lista változik (nem minden gépelésnél / görgetésnél): ehhez stabil nyitó függvény kell.
+  const latestFns = useRef({});
+  latestFns.current = { loadDir, openFile };
+  const openEntry = useRef((en) => (en.type === 'dir' ? latestFns.current.loadDir(en.path) : latestFns.current.openFile(en))).current;
+
   if (!repo) return null;
   const url = (info && info.html_url) || repo.url || `https://github.com/${owner}/${name}`;
   const desc = (info && info.description) || repo.desc;
@@ -677,7 +699,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
             onScroll={(e) => {
               scrollYRef.current = e.nativeEvent.contentOffset.y;
             }}
-            scrollEventThrottle={16}
+            scrollEventThrottle={Platform.OS === 'ios' ? 16 : undefined}
             onRefresh={refreshRepo}
             pullDisabled={editing}
             chipInset={16}
@@ -688,7 +710,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                   <View style={sharedStyles.rowCenter}>
                     <Btn style={[sharedStyles.rowCenter, { flexShrink: 1, marginRight: 12 }]} onPress={openOwner}>
                       {avatar ? (
-                        <Image source={{ uri: avatar }} style={styles.repoAvatar} />
+                        <NetImage uri={avatar} size={24} style={styles.repoAvatar} />
                       ) : (
                         <View style={[sharedStyles.ownerAvatar, { width: 22, height: 22, borderRadius: 11 }]}>
                           <Text style={sharedStyles.ownerAvatarText}>{String(owner || '?')[0].toUpperCase()}</Text>
@@ -714,10 +736,11 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                       </View>
                     )}
                     {stars != null && (
-                      <View style={styles.repoStat}>
+                      // A csillagok számára koppintva megnyílik, hogy ki csillagozta a repót.
+                      <Btn style={styles.repoStat} onPress={() => setStarsOpen(true)} activeOpacity={0.6} hitSlop={8}>
                         <Ionicons name="star" size={14} color={ic('star')} />
                         <Text style={styles.repoStatText}>{fmt(stars + starDelta)}</Text>
-                      </View>
+                      </Btn>
                     )}
                     {forks != null && (
                       <View style={styles.repoStat}>
@@ -748,6 +771,10 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
 
             {!!relView && !error && (
               <View>
+                <Btn style={styles.orionBtn} onPress={() => setOrionOpen(true)}>
+                  <Ionicons name="storefront-outline" size={18} color="#fff" />
+                  <Text style={styles.orionText}>{T2('Küldés az Orion Store-ba', 'Send it to Orion Store')}</Text>
+                </Btn>
                 {releases.length === 0 && (
                   <View style={sharedStyles.relBox}>
                     <Text style={sharedStyles.repoNote}>{tr('Még nincs kiadás.')}</Text>
@@ -857,7 +884,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                 ) : (
                   <View onLayout={(e) => { editWrapY.current = e.nativeEvent.layout.y; }}>
                     {isMd && <MdToolbar onFmt={applyEditFormat} />}
-                    <TextInput
+                    <ListInput
                       ref={editRef}
                       style={[sharedStyles.editInput, isMd && { marginTop: 6 }]}
                       value={draft}
@@ -975,7 +1002,6 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                 {entries.length > 0 &&
                   (() => {
                     const limited = !path && !filesView;
-                    const shown = limited ? entries.slice(0, FILES_PREVIEW) : entries;
                     return (
                       <>
                         {limited && (
@@ -988,23 +1014,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                             <Ionicons name="chevron-forward" size={16} color={C.muted} />
                           </Btn>
                         )}
-                        <View style={sharedStyles.fileList}>
-                          {shown.map((en, i) => {
-                            const dirE = en.type === 'dir';
-                            const icon = dirE ? 'folder-outline' : IMG_EXT.test(en.name) ? 'image-outline' : 'document-text-outline';
-                            return (
-                              <Btn
-                                key={en.path}
-                                style={[sharedStyles.fileRow, i === shown.length - 1 && { borderBottomWidth: 0 }]}
-                                onPress={() => (dirE ? loadDir(en.path) : openFile(en))}
-                              >
-                                <Ionicons name={icon} size={19} color={ic(icon)} />
-                                <Text style={sharedStyles.fileName} numberOfLines={1}>{en.name}</Text>
-                                {dirE && <Ionicons name="chevron-forward" size={16} color={C.muted} />}
-                              </Btn>
-                            );
-                          })}
-                        </View>
+                        <FileRows entries={entries} limit={limited ? FILES_PREVIEW : 0} onOpen={openEntry} />
                       </>
                     );
                   })()}
@@ -1039,6 +1049,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
           </PullScroll>
         </View>
         {menuOpen && <AddMenu anchor={menuAnchor} onClose={() => setMenuOpen(false)} onPick={pickKind} canPush={canPush} />}
+        {starsOpen && <ProfileListScreen kind="stargazers" repo={{ owner, name }} onClose={() => setStarsOpen(false)} />}
         {ownerOpen && (
           <OwnerScreen
             login={owner}
@@ -1091,6 +1102,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
             }}
           />
         )}
+        {orionOpen && <OrionSheet owner={owner} name={name} token={token} onClose={() => setOrionOpen(false)} />}
         {!!composer && composer.kind !== 'issue' && composer.kind !== 'pr' && (
           <RepoComposer
             kind={composer.kind}
@@ -1112,9 +1124,33 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
   );
 }
 
-const styles = StyleSheet.create({
+// A fájllista sorai külön, memoizált komponensben: a képernyő többi állapota (szerkesztő, görgetés, számlálók) nem rajzolja újra.
+const FileRows = React.memo(function FileRows({ entries, limit, onOpen }) {
+  const shown = limit ? entries.slice(0, limit) : entries;
+  return (
+    <View style={sharedStyles.fileList}>
+      {shown.map((en, i) => {
+        const dirE = en.type === 'dir';
+        const icon = dirE ? 'folder-outline' : IMG_EXT.test(en.name) ? 'image-outline' : 'document-text-outline';
+        return (
+          <Btn
+            key={en.path}
+            style={[sharedStyles.fileRow, i === shown.length - 1 && { borderBottomWidth: 0 }]}
+            onPress={() => onOpen(en)}
+          >
+            <Ionicons name={icon} size={19} color={ic(icon)} />
+            <Text style={sharedStyles.fileName} numberOfLines={1}>{en.name}</Text>
+            {dirE && <Ionicons name="chevron-forward" size={16} color={C.muted} />}
+          </Btn>
+        );
+      })}
+    </View>
+  );
+});
+
+const styles = themedStyles(() => ({
   repoStarBtn: { marginLeft: 8, minWidth: 120, justifyContent: 'center', flexShrink: 0 },
-  repoOwnerLink: { color: '#4da3ff', fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  repoOwnerLink: { color: C.blue, fontSize: 14, fontWeight: '700', flexShrink: 1 },
   repoInfo: {
     backgroundColor: C.card,
     borderWidth: 1,
@@ -1141,4 +1177,6 @@ const styles = StyleSheet.create({
   ghHeadText: { flex: 1, color: C.text, fontSize: 15, fontWeight: '800' },
   repoAvatar: { width: 22, height: 22, borderRadius: 11, marginRight: 8, backgroundColor: C.gray },
   relOpenBody: { borderTopWidth: 1, borderColor: C.gray },
-});
+  orionBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: ORION_PURPLE, borderRadius: 14, padding: 14, marginBottom: 10 },
+  orionText: { color: '#fff', fontWeight: '700', fontSize: 15 },
+}));

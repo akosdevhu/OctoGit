@@ -2,6 +2,8 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import Svg, { Defs, LinearGradient, Stop, Rect, Circle, Path, RadialGradient } from 'react-native-svg';
 import { OCTO_HILL_TILE, OCTO_TILE, octoRand } from './octoEngine';
+import { C } from '../theme/colors';
+import { themedStyles } from '../theme/theme';
 
 // </octo-logic>
 
@@ -189,7 +191,7 @@ const octoShadow = {
   textShadowRadius: 5,
 };
 
-export const octoStyles = StyleSheet.create({
+export const octoStyles = themedStyles(() => ({
   root: { flex: 1, backgroundColor: '#0b4f94', overflow: 'hidden' },
   fill: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
   center: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
@@ -220,11 +222,11 @@ export const octoStyles = StyleSheet.create({
   statBox: { alignItems: 'center', minWidth: 90 },
   statLabel: { color: '#9fd8ff', fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 },
   statVal: { color: '#fff', fontSize: 42, fontWeight: '900', marginTop: 2 },
-  badge: { backgroundColor: '#ffd54a', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 3, marginTop: 4 },
+  badge: { backgroundColor: C.yellow, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 3, marginTop: 4 },
   badgeTxt: { color: '#4a3500', fontSize: 12, fontWeight: '900', letterSpacing: 0.5 },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 18, alignSelf: 'stretch' },
-  btnMain: { flex: 1, height: 46, borderRadius: 14, backgroundColor: '#4ade80', alignItems: 'center', justifyContent: 'center' },
+  btnMain: { flex: 1, height: 46, borderRadius: 14, backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' },
   btnMainTxt: { color: '#06260f', fontSize: 16, fontWeight: '800' },
   btnSide: { flex: 1, height: 46, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
   btnSideTxt: { color: '#fff', fontSize: 16, fontWeight: '700' },
-});
+}), { keepBorders: true });

@@ -40,7 +40,7 @@ export function ListSheet({ data, onClose }) {
               <Ionicons
                 name={it.selected ? 'checkmark' : 'chevron-forward'}
                 size={18}
-                color={it.selected ? '#4ade80' : C.muted}
+                color={it.selected ? C.green : C.muted}
               />
             </Btn>
           ))}

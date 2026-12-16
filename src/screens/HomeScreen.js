@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NotifCard } from '../components/NotifCard';
@@ -32,12 +32,16 @@ export function HomeScreen({
 }) {
   const hdrInset = React.useContext(HeaderInsetContext);
   const [swiping, setSwiping] = useState(false);
-  const notifList = notifs.filter((n) => !doneSet.has(String(n.id))).sort((a, b) => Number(b.unread) - Number(a.unread)).slice(0, 4);
+  const notifList = useMemo(
+    () => notifs.filter((n) => !doneSet.has(String(n.id))).sort((a, b) => Number(b.unread) - Number(a.unread)).slice(0, 4),
+    [notifs, doneSet]
+  );
 
   const [pinOpen, setPinOpen] = useState(false);
-  const pinnedRepos = pinnedKeys
-    .map((k) => repos.find((r) => `${r.owner}/${r.name}` === k))
-    .filter(Boolean);
+  const pinnedRepos = useMemo(() => {
+    const byKey = new Map(repos.map((r) => [`${r.owner}/${r.name}`, r]));
+    return pinnedKeys.map((k) => byKey.get(k)).filter(Boolean);
+  }, [repos, pinnedKeys]);
   const togglePin = onTogglePin;
 
   return (

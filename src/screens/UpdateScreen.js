@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, Image } from 'react-native';
+import { View, Text, ActivityIndicator, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { OCTOGIT_LOGO } from '../assets';
 import { appAlert } from '../components/AppAlert';
@@ -12,6 +12,7 @@ import { sharedStyles } from '../styles/shared';
 import { C, SQ } from '../theme/colors';
 import { appVersion, OTA_ENABLED } from '../utils/appInfo';
 import { fmtDate } from '../utils/format';
+import { themedStyles } from '../theme/theme';
 
 export function UpdateScreen({ visible, onClose, update, checking, checkedAt, onCheck, onInstall, onOpenRelease }) {
   useLang();
@@ -93,7 +94,7 @@ export function UpdateScreen({ visible, onClose, update, checking, checkedAt, on
         {!!update && (
           <View style={sharedStyles.setRow}>
             <Text style={[sharedStyles.setLabel, { flex: 1, width: undefined, color: C.text }]}>{T2('Új verzió', 'New version')}</Text>
-            <Text style={{ color: '#4ade80', fontSize: 15, fontWeight: '700' }}>{newLabel || '–'}</Text>
+            <Text style={{ color: C.green, fontSize: 15, fontWeight: '700' }}>{newLabel || '–'}</Text>
           </View>
         )}
         {!!date && (
@@ -138,7 +139,7 @@ export function UpdateScreen({ visible, onClose, update, checking, checkedAt, on
             <Btn style={[sharedStyles.primaryBtn, styles.updInstallBtn, styles.updBlueBtn, busy && { opacity: 0.6 }]} onPress={install} activeOpacity={0.85}>
               {busy && <ActivityIndicator color="#fff" style={{ marginRight: 10 }} />}
               <Text style={[sharedStyles.primaryBtnText, { color: '#fff' }]}>{busy ? T2('Letöltés…', 'Downloading…') : T2('Telepítés', 'Install')}</Text>
-              <GlassSheen r={SQ} />
+              <GlassSheen r={SQ} part="card" />
             </Btn>
             <Text style={[sharedStyles.setFooter, { textAlign: 'center', paddingTop: 10 }]}>
               {T2('A telepítés után az app újraindul.', 'The app restarts after installing.')}
@@ -164,10 +165,10 @@ export function UpdateScreen({ visible, onClose, update, checking, checkedAt, on
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   updScreenIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   updLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 4 },
-  updDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#4ade80', marginTop: 8 },
+  updDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.green, marginTop: 8 },
   updLineText: { flex: 1, color: C.text, fontSize: 15, lineHeight: 21 },
   updInstallBtn: { marginTop: 0, flexDirection: 'row', justifyContent: 'center' },
   updBlueBtn: { backgroundColor: '#0a84ff' },
@@ -190,4 +191,4 @@ const styles = StyleSheet.create({
   updVerPill: { marginTop: 18, paddingHorizontal: 16, paddingVertical: 7, borderRadius: 999, backgroundColor: C.card, borderWidth: 1, borderColor: C.gray },
   updVerPillText: { color: C.soft, fontSize: 14, fontWeight: '700' },
   updCheckedAt: { color: C.muted, fontSize: 12.5, marginTop: 12, textAlign: 'center' },
-});
+}));

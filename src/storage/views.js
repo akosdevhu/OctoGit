@@ -1,4 +1,5 @@
 import { FS } from '../lib/optional';
+import { bumpWrapped } from './wrapped';
 
 const VIEWS_FILE = FS && FS.documentDirectory ? `${FS.documentDirectory}octogit_views.json` : null;
 
@@ -49,6 +50,21 @@ function saveViewsSoon() {
   }, 800);
 }
 
+export async function flushViews() {
+  clearTimeout(viewsTimer);
+  if (VIEWS_FILE && REPO_VIEWS) {
+    try {
+      await FS.writeAsStringAsync(VIEWS_FILE, JSON.stringify(REPO_VIEWS));
+    } catch (e) {}
+  }
+}
+
+export function dropViewsCache() {
+  clearTimeout(viewsTimer);
+  REPO_VIEWS = null;
+  viewsLoading = null;
+}
+
 export async function trackRepoView(owner, name) {
   if (!owner || !name) return;
   try {
@@ -57,6 +73,7 @@ export async function trackRepoView(owner, name) {
     const cur = v[k] || { n: 0, t: 0 };
     v[k] = { n: cur.n + 1, t: Date.now() };
     saveViewsSoon();
+    bumpWrapped('views', k);
   } catch (e) {
   }
 }

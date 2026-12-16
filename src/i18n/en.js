@@ -40,6 +40,7 @@ export const EN = {
   'Beállítások': 'Settings',
   'Névjegy': 'About',
   'Üzenőfal': 'Announcements',
+  'Biztonsági mentés': 'Backup',
   'Frissítés': 'Update',
   'Kilépés': 'Sign out',
   'Kilépsz?': 'Sign out?',

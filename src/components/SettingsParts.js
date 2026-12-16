@@ -1,15 +1,5 @@
 import React from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  StyleSheet,
-  StatusBar,
-  Platform,
-  Modal,
-  Animated,
-  KeyboardAvoidingView,
-} from 'react-native';
+import { View, Text, StatusBar, Platform, Modal, Animated, KeyboardAvoidingView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { PullScroll } from './PullScroll';
 import { useSheetDrag } from './SheetGrab';
@@ -20,6 +10,8 @@ import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { openExternal } from '../utils/links';
+import { themedStyles } from '../theme/theme';
+import { ListInput } from './editor/ListInput';
 
 export function SetShell({ visible = true, title, onClose, right, children, grow, onRefresh }) {
   const drag = useSheetDrag(onClose, visible);
@@ -129,7 +121,7 @@ export function SetField({ label, value, onChangeText, placeholder, multiline, k
   return (
     <View style={[sharedStyles.setRow, multiline && { alignItems: 'flex-start' }]}>
       <Text style={[sharedStyles.setLabel, multiline && { paddingTop: 2 }]}>{label}</Text>
-      <TextInput
+      <ListInput
         style={[sharedStyles.setInput, multiline && { minHeight: 64, textAlignVertical: 'top' }]}
         value={value}
         onChangeText={onChangeText}
@@ -146,9 +138,9 @@ export function SetField({ label, value, onChangeText, placeholder, multiline, k
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   grabberWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 5 },
   grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: C.grayHi },
   sheetOverline: { color: C.muted, fontSize: 14, flex: 1, marginLeft: 8 },
   sheetBody: { color: C.soft, fontSize: 14, lineHeight: 20, marginTop: 8 },
-});
+}));

@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { GhAvatar } from './GhAvatar';
 import { tr } from '../i18n/index';
 import { ghGet } from '../services/githubApi';
 import { C } from '../theme/colors';
+import { themedStyles } from '../theme/theme';
 
 const CONTRIB_CACHE = new Map();
 
@@ -65,8 +66,8 @@ export function BuiltBy({ token, owner, name }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   builtRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12 },
   builtLabel: { color: C.muted, fontSize: 12, marginRight: 8 },
   builtAvatar: { marginRight: 4 },
-});
+}));

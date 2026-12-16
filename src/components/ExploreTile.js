@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { TileImage } from './TileImage';
 import { Btn } from './ui/Btn';
@@ -8,6 +8,7 @@ import { tr } from '../i18n/index';
 import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
+import { themedStyles } from '../theme/theme';
 
 function ExploreTile({ icon, title, desc, image, contain, onPress }) {
   return (
@@ -26,6 +27,6 @@ function ExploreTile({ icon, title, desc, image, contain, onPress }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   tileDesc: { color: C.soft, fontSize: 13, lineHeight: 18, marginTop: 2 },
-});
+}));

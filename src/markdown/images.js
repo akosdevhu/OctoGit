@@ -4,11 +4,11 @@ import { encPath } from '../utils/path';
 
 const imgCache = new Map();
 
-export function loadRepoImage(owner, name, path, token) {
-  const key = `${owner}/${name}/${path}`;
+export function loadRepoImage(owner, name, path, token, ref) {
+  const key = `${owner}/${name}/${ref || ''}/${path}`;
   if (imgCache.has(key)) return imgCache.get(key);
   const p = (async () => {
-    const j = await ghGet(`/repos/${owner}/${name}/contents/${encPath(path)}`, token);
+    const j = await ghGet(`/repos/${owner}/${name}/contents/${encPath(path)}${ref ? `?ref=${encodeURIComponent(ref)}` : ''}`, token);
     let b64 = j && j.encoding === 'base64' ? String(j.content || '').replace(/\s/g, '') : '';
     if (!b64 && j && j.sha) {
       const b = await ghGet(`/repos/${owner}/${name}/git/blobs/${j.sha}`, token);

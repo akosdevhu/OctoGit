@@ -1,15 +1,5 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  StyleSheet,
-  Platform,
-  Modal,
-  Animated,
-  KeyboardAvoidingView,
-  Image,
-} from 'react-native';
+import { View, Text, ScrollView, Platform, Modal, Animated, KeyboardAvoidingView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSheetDrag } from '../../components/SheetGrab';
 import { Btn } from '../../components/ui/Btn';
@@ -24,12 +14,14 @@ import { sharedStyles } from '../../styles/shared';
 import { C } from '../../theme/colors';
 import { ic } from '../../theme/icons';
 import { agoStr } from '../../utils/format';
+import { themedStyles } from '../../theme/theme';
+import { NetImage } from '../../components/ui/NetImage';
 
 export function UserDot({ user, size }) {
   const s = size || 28;
   const login = (user && user.login) || '?';
   return user && user.avatar_url ? (
-    <Image source={{ uri: user.avatar_url }} style={{ width: s, height: s, borderRadius: s / 2, backgroundColor: C.gray }} />
+    <NetImage uri={user.avatar_url} size={s} style={{ width: s, height: s, borderRadius: s / 2, backgroundColor: C.gray }} />
   ) : (
     <View style={[sharedStyles.ownerAvatar, { width: s, height: s, borderRadius: s / 2, marginRight: 0 }]}>
       <Text style={sharedStyles.ownerAvatarText}>{login[0].toUpperCase()}</Text>
@@ -238,7 +230,7 @@ export function PatchView({ patch }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   trNote: { color: C.dim, fontSize: 12, marginBottom: 8 },
   thCard: { backgroundColor: C.card, borderWidth: 1, borderColor: C.gray, borderRadius: 16, marginBottom: 12, overflow: 'hidden' },
   thCardHead: { flexDirection: 'row', alignItems: 'center', padding: 12, paddingBottom: 8 },
@@ -260,4 +252,4 @@ const styles = StyleSheet.create({
   diffAdd: { backgroundColor: '#12301b', color: '#9be9a8' },
   diffDel: { backgroundColor: '#3a1518', color: '#ffb3b8' },
   diffHunk: { backgroundColor: '#0f2236', color: '#79b8ff' },
-});
+}));

@@ -1,7 +1,8 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { View, StyleSheet, StatusBar, Animated, useWindowDimensions, AppState } from 'react-native';
+import { View, StatusBar, Animated, Easing, useWindowDimensions, AppState } from 'react-native';
 import {
   loadAll,
+  loadNotifs,
   markThreadRead,
   markAllRead,
   createRepo,
@@ -13,11 +14,12 @@ import {
   ApiError,
 } from '../../github';
 import { appAlert } from '../components/AppAlert';
-import { Header, HeaderBlurSource } from '../components/Header';
+import { Header } from '../components/Header';
 import { ListSheet } from '../components/ListSheet';
 import { NewRepoModal } from '../components/NewRepoModal';
 import { ProfileModal } from '../components/ProfileModal';
 import { DetailSheet } from '../components/SettingsParts';
+import { SleepingTab } from '../components/SleepingTab';
 import { OCTOGIT_REPO } from '../config/constants';
 import { INITIAL_NOTIFS, MOCK_GISTS, MOCK_ORGS, MOCK_USER, REPOS } from '../data/mock';
 import { usePinnedRepos, useWatchedRepos } from '../hooks/useRepoLists';
@@ -35,7 +37,9 @@ import { RepoScreen } from '../screens/RepoScreen';
 import { RepoSettingsScreen } from '../screens/RepoSettingsScreen';
 import { ReposScreen } from '../screens/ReposScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
+import { OctoWrappedScreen } from '../screens/OctoWrappedScreen';
 import { UpdateScreen } from '../screens/UpdateScreen';
+import { BackupScreen } from '../screens/BackupScreen';
 import { ThreadScreen } from '../screens/thread/ThreadScreen';
 import { MeContext } from '../screens/thread/shared';
 import { tokenReallyInvalid, unwatchRepo, watchRepo } from '../services/githubApi';
@@ -56,13 +60,16 @@ import {
 } from '../storage/prefs';
 import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
-import { HeaderInsetContext, TOP_INSET } from '../theme/insets';
+import { BottomExtraContext, HeaderInsetContext, TOP_INSET } from '../theme/insets';
 import { appVersion, OTA_ENABLED } from '../utils/appInfo';
 import { notifSheet } from '../utils/sheets';
+import { LookContext, themedStyles } from '../theme/theme';
 
 export function MainApp({ token, onLogout }) {
   const { width } = useWindowDimensions();
-  useLang();
+  const { lang } = useLang();
+  const look = React.useContext(LookContext);
+  const bottomExtra = React.useContext(BottomExtraContext);
   const [repos, setRepos] = useState(token ? [] : REPOS);
   const [user, setUser] = useState(token ? null : MOCK_USER);
   const [notifs, setNotifs] = useState(token ? [] : INITIAL_NOTIFS);
@@ -77,6 +84,8 @@ export function MainApp({ token, onLogout }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
+  const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [selected, setSelected] = useState(null);
   const [repoView, setRepoView] = useState(null);
@@ -139,38 +148,49 @@ export function MainApp({ token, onLogout }) {
   const openSheet = (sh) => (sh && sh.repo ? setRepoView(sh.repo) : setSelected(sh));
 
   const pagerRef = useRef(null);
+  // A lapozó csak programból mozog (goTo), ezért a cél fül azonnal ismert: nem kell a görgetés minden képkockáját a JS szálra küldeni.
+  // A `scrollX` tisztán natív: a fejléc feliratai és gombjai ebből, a JS szál érintése nélkül mozognak.
   const scrollX = useRef(new Animated.Value(0)).current;
-  const scrollXJS = useRef(new Animated.Value(0)).current;
   const position = useMemo(() => Animated.divide(scrollX, width), [scrollX, width]);
-  const positionJS = useMemo(() => Animated.divide(scrollXJS, width), [scrollXJS, width]);
   const onScroll = useMemo(
-    () =>
-      Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
-        useNativeDriver: true,
-        listener: (e) => scrollXJS.setValue(e.nativeEvent.contentOffset.x),
-      }),
-    [scrollX, scrollXJS]
+    () => Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: true }),
+    [scrollX]
   );
-
-  const posRef = useRef(0);
-  useEffect(() => {
-    const id = scrollXJS.addListener(({ value }) => {
-      posRef.current = value / width;
-    });
-    return () => scrollXJS.removeListener(id);
-  }, [scrollXJS, width]);
+  // Aktuális (cél) fül, megérkezett fül és a váltásra feliratkozók (fejléc, alsó sáv).
+  const pageRef = useRef(0);
+  const settledRef = useRef(0);
+  const settleTimer = useRef(null);
+  const subsRef = useRef(new Set());
+  const pager = useMemo(
+    () => ({
+      get: () => pageRef.current,
+      subscribe: (fn) => {
+        subsRef.current.add(fn);
+        return () => subsRef.current.delete(fn);
+      },
+    }),
+    []
+  );
+  // Az alsó sáv feliratainak pozíciója (fül egységben). Csak váltáskor, rövid ideig fut, külön figyelő nélkül.
+  const navPos = useRef(new Animated.Value(0)).current;
+  useEffect(() => () => clearTimeout(settleTimer.current), []);
 
   const loadBusy = useRef(false);
   const lastNotifSig = useRef('');
+  // Csendes (háttér) frissítések között legalább ennyi időnek el kell telnie: a visszatéréskor és az időzítőnél
+  // induló kérés így nem duplázódik, és nem ébreszti fel feleslegesen a rádiót.
+  const lastLoadAt = useRef(0);
   const load = useCallback(
     async (silent) => {
       if (!token) return;
       const quiet = silent === true;
       if (quiet && loadBusy.current) return;
+      if (quiet && Date.now() - lastLoadAt.current < 45000) return;
+      lastLoadAt.current = Date.now();
       loadBusy.current = true;
       if (!quiet) setRefreshing(true);
       try {
-        const data = await loadAll(token);
+        const data = quiet ? await loadNotifs(token) : await loadAll(token);
         const sig = JSON.stringify(data.notifs.map((x) => [x.id, x.unread, x.time, x.title]));
         if (!quiet || sig !== lastNotifSig.current) {
           lastNotifSig.current = sig;
@@ -220,16 +240,21 @@ export function MainApp({ token, onLogout }) {
   const [latestRel, setLatestRel] = useState(null);
   useEffect(() => {
     let dead = false;
+    let last = 0;
     const run = async () => {
+      last = Date.now();
       const r = await fetchLatestOctogit();
       if (!dead && r) setLatestRel(r);
     };
+    const maybe = (gap) => {
+      if (Date.now() - last >= gap) run();
+    };
     run();
     const iv = setInterval(() => {
-      if (AppState.currentState === 'active') run();
+      if (AppState.currentState === 'active') maybe(25 * 60000);
     }, 30 * 60000);
     const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') run();
+      if (st === 'active') maybe(10 * 60000);
     });
     return () => {
       dead = true;
@@ -254,16 +279,21 @@ export function MainApp({ token, onLogout }) {
   useEffect(() => {
     if (!token) return undefined;
     let dead = false;
+    let last = 0;
     const run = async () => {
+      last = Date.now();
       const t = await fetchBoardNewest(token);
       if (!dead && t !== null) setBoardNewest((cur) => (t > cur ? t : cur));
     };
+    const maybe = (gap) => {
+      if (Date.now() - last >= gap) run();
+    };
     run();
     const iv = setInterval(() => {
-      if (AppState.currentState === 'active') run();
+      if (AppState.currentState === 'active') maybe(8 * 60000);
     }, 10 * 60000);
     const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') run();
+      if (st === 'active') maybe(3 * 60000);
     });
     return () => {
       dead = true;
@@ -301,12 +331,19 @@ export function MainApp({ token, onLogout }) {
   }, []);
   useEffect(() => {
     if (!OTA_ENABLED) return undefined;
+    let last = Date.now();
+    const maybe = (gap) => {
+      if (Date.now() - last >= gap) {
+        last = Date.now();
+        checkOta();
+      }
+    };
     checkOta();
     const iv = setInterval(() => {
-      if (AppState.currentState === 'active') checkOta();
+      if (AppState.currentState === 'active') maybe(25 * 60000);
     }, 30 * 60000);
     const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') checkOta();
+      if (st === 'active') maybe(10 * 60000);
     });
     return () => {
       clearInterval(iv);
@@ -369,7 +406,6 @@ export function MainApp({ token, onLogout }) {
 
   const [headerH, setHeaderH] = useState(TOP_INSET + 66);
   const onHeaderMeasure = useCallback((h) => setHeaderH((c) => (Math.abs(c - h) < 0.5 ? c : h)), []);
-  const headerBlurTarget = useRef(null);
 
   const markAll = useCallback(() => {
     setNotifs((arr) => arr.map((n) => ({ ...n, unread: false })));
@@ -594,7 +630,52 @@ export function MainApp({ token, onLogout }) {
     const node = pagerRef.current?.getNode?.() ?? pagerRef.current;
     node?.scrollTo({ x: pos * width, animated });
   };
-  const goTo = (i) => scrollToPos(i, true);
+  // Fülek: a Főoldal azonnal felépül, a többi rögtön utána, egyesével a háttérben (hogy az indulás ne akadjon).
+  // Felépítés után a helyükön maradnak, és amíg nem látszanak, alszanak (lásd SleepingTab).
+  const [opened, setOpened] = useState([true, false, false, false]);
+  useEffect(() => {
+    const next = opened.indexOf(false);
+    if (next === -1) return undefined;
+    const t = setTimeout(
+      () => setOpened((cur) => cur.map((v, k) => v || k === next)),
+      next === 1 ? 800 : 400
+    );
+    return () => clearTimeout(t);
+  }, [opened]);
+  const openedRef = useRef(opened);
+  openedRef.current = opened;
+  const goTo = (i, instant) => {
+    const from = pageRef.current;
+    const lo = Math.max(0, Math.min(from, i));
+    const hi = Math.min(3, Math.max(from, i));
+    let need = false;
+    for (let k = lo; k <= hi; k += 1) if (!openedRef.current[k]) need = true;
+    if (i !== from) {
+      pageRef.current = i;
+      subsRef.current.forEach((fn) => fn(i));
+      // A "megérkezett" fül a csúszás végén áll át, így a váltás közben nem indul felesleges újrarajzolás.
+      clearTimeout(settleTimer.current);
+      settleTimer.current = setTimeout(() => {
+        settledRef.current = pageRef.current;
+      }, 380);
+    }
+    navPos.stopAnimation();
+    if (instant) navPos.setValue(i);
+    else Animated.timing(navPos, { toValue: i, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+    // Ha minden érintett fül kész, csak görgetünk: nincs React-újrarajzolás, ami akaszthatná az animációt.
+    if (!need) {
+      scrollToPos(i, true);
+      return;
+    }
+    // Ha valaki a háttérbetöltés vége előtt kattint, az érintett fülek azonnal felépülnek.
+    setOpened((cur) => cur.map((v, k) => v || (k >= lo && k <= hi)));
+    requestAnimationFrame(() => scrollToPos(i, true));
+  };
+  const isShown = (k) => () => settledRef.current === k;
+  // Forgatáskor / szélességváltáskor a lapozó marad az aktuális fülön.
+  useEffect(() => {
+    if (pageRef.current) scrollToPos(pageRef.current, false);
+  }, [width]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unread = notifs.filter((n) => n.unread).length;
   const openProfile = useCallback(() => setProfileOpen(true), []);
@@ -630,6 +711,11 @@ export function MainApp({ token, onLogout }) {
       setTimeout(() => setUpdateOpen(true), 350);
       return;
     }
+    if (key === 'backup') {
+      setProfileOpen(false);
+      setTimeout(() => setBackupOpen(true), 350);
+      return;
+    }
     if (key === 'starred') {
       setProfileOpen(false);
       setTimeout(() => {
@@ -652,6 +738,8 @@ export function MainApp({ token, onLogout }) {
       setAboutOpen(true);
     } else if (key === 'board') {
       setBoardOpen(true);
+    } else if (key === 'wrapped') {
+      setWrappedOpen(true);
     }
   };
 
@@ -659,11 +747,11 @@ export function MainApp({ token, onLogout }) {
     <MeContext.Provider value={(user && user.login) || ''}>
     <GhLinkContext.Provider value={ghLinkCtx}>
     <View style={styles.containerMain} onTouchStart={bannerExpanded ? onRootTouch : undefined}>
-      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
+      <StatusBar barStyle={C.statusBar} backgroundColor={C.bg} />
 
       <Header
         position={position}
-        scrollXJS={scrollXJS}
+        pager={pager}
         width={width}
         onProfile={openProfile}
         onMarkAll={markAll}
@@ -678,12 +766,11 @@ export function MainApp({ token, onLogout }) {
         onUpdateCollapse={collapseBanner}
         onMeasure={onHeaderMeasure}
         notice={loadError}
-        blurTarget={headerBlurTarget}
         onCapsuleTouch={onCapsuleTouch}
       />
 
       <HeaderInsetContext.Provider value={headerH}>
-      <HeaderBlurSource targetRef={headerBlurTarget}>
+      <View style={sharedStyles.flex}>
       <Animated.ScrollView
         ref={pagerRef}
         style={sharedStyles.flex}
@@ -699,70 +786,104 @@ export function MainApp({ token, onLogout }) {
         onScroll={onScroll}
       >
         <View style={{ width }}>
-          <HomeScreen
-            repos={allRepos}
-            notifs={notifs}
-            onOpen={openSheet}
-            onOpenNotif={openNotif}
-            onToggleDone={toggleDone}
-            doneSet={doneSet}
-            onToggleImportant={toggleImportant}
-            importantSet={importantSet}
-            onSeeRepos={() => goTo(1)}
-            onSeeNotifs={() => goTo(2)}
-            refreshing={refreshing}
-            onRefresh={token ? load : undefined}
-            pinnedKeys={pinnedKeys}
-            onTogglePin={togglePin}
+          <SleepingTab
+            isVisible={isShown(0)}
+            delay={600}
+            deps={[allRepos, notifs, doneSet, importantSet, pinnedKeys, refreshing, lang, token, width, look, bottomExtra]}
+            render={() => (
+              <HomeScreen
+                repos={allRepos}
+                notifs={notifs}
+                onOpen={openSheet}
+                onOpenNotif={openNotif}
+                onToggleDone={toggleDone}
+                doneSet={doneSet}
+                onToggleImportant={toggleImportant}
+                importantSet={importantSet}
+                onSeeRepos={() => goTo(1)}
+                onSeeNotifs={() => goTo(2)}
+                refreshing={refreshing}
+                onRefresh={token ? load : undefined}
+                pinnedKeys={pinnedKeys}
+                onTogglePin={togglePin}
+              />
+            )}
           />
         </View>
         <View style={{ width }}>
-          <ReposScreen
-            repos={allRepos}
-            filter={repoFilter}
-            onFilter={setRepoFilter}
-            onOpen={openSheet}
-            onSettings={setRepoSettings}
-            onToggleWatch={toggleWatch}
-            onToggleStar={toggleStar}
-            refreshing={refreshing}
-            onRefresh={token ? load : undefined}
-          />
+          {opened[1] ? (
+            <SleepingTab
+              isVisible={isShown(1)}
+              delay={800}
+              deps={[allRepos, repoFilter, refreshing, lang, token, width, look, bottomExtra]}
+              render={() => (
+                <ReposScreen
+                  repos={allRepos}
+                  filter={repoFilter}
+                  onFilter={setRepoFilter}
+                  onOpen={openSheet}
+                  onSettings={setRepoSettings}
+                  onToggleWatch={toggleWatch}
+                  onToggleStar={toggleStar}
+                  refreshing={refreshing}
+                  onRefresh={token ? load : undefined}
+                />
+              )}
+            />
+          ) : null}
         </View>
         <View style={{ width }}>
-          <NotificationsScreen
-            notifs={notifs}
-            onOpenNotif={openNotif}
-            onToggleDone={toggleDone}
-            doneSet={doneSet}
-            onToggleImportant={toggleImportant}
-            importantSet={importantSet}
-            refreshing={refreshing}
-            onRefresh={token ? load : undefined}
-          />
+          {opened[2] ? (
+            <SleepingTab
+              isVisible={isShown(2)}
+              delay={1000}
+              deps={[notifs, doneSet, importantSet, refreshing, lang, token, width, look, bottomExtra]}
+              render={() => (
+                <NotificationsScreen
+                  notifs={notifs}
+                  onOpenNotif={openNotif}
+                  onToggleDone={toggleDone}
+                  doneSet={doneSet}
+                  onToggleImportant={toggleImportant}
+                  importantSet={importantSet}
+                  refreshing={refreshing}
+                  onRefresh={token ? load : undefined}
+                />
+              )}
+            />
+          ) : null}
         </View>
         <View style={{ width }}>
-          <ExploreScreen
-            token={token}
-            login={user ? user.login : null}
-            starredSet={starredSet}
-            watchedSet={watchedSet}
-            onToggleStar={toggleStar}
-            onToggleWatch={toggleWatch}
-            onOpen={openSheet}
-          />
+          {opened[3] ? (
+            <SleepingTab
+              isVisible={isShown(3)}
+              delay={1200}
+              deps={[user, starredSet, watchedSet, lang, token, width, look, bottomExtra]}
+              render={() => (
+                <ExploreScreen
+                  token={token}
+                  login={user ? user.login : null}
+                  starredSet={starredSet}
+                  watchedSet={watchedSet}
+                  onToggleStar={toggleStar}
+                  onToggleWatch={toggleWatch}
+                  onOpen={openSheet}
+                />
+              )}
+            />
+          ) : null}
         </View>
       </Animated.ScrollView>
-      </HeaderBlurSource>
+      </View>
       </HeaderInsetContext.Provider>
 
       <CapsuleNav
-        position={positionJS}
-        onSelect={goTo}
+        position={navPos}
+        onSelect={(i) => goTo(i)}
         unread={unread}
-        getPos={() => posRef.current}
-        onScrubEnd={goTo}
-        scrollXJS={scrollXJS}
+        getPos={pager.get}
+        onScrubEnd={(i) => goTo(i, true)}
+        pager={pager}
         width={width}
       />
       <ProfileModal
@@ -807,12 +928,27 @@ export function MainApp({ token, onLogout }) {
           onSeen={markBoardSeen}
           onClose={() => setBoardOpen(false)}
         />
+        <OctoWrappedScreen
+          visible={wrappedOpen}
+          token={token}
+          user={user}
+          onOpenRepo={(it) => {
+            setWrappedOpen(false);
+            setProfileOpen(false);
+            setTimeout(
+              () => setRepoView({ owner: it.owner, name: it.name, desc: '', lang: '', stars: null, forks: null, isPrivate: false }),
+              350
+            );
+          }}
+          onClose={() => setWrappedOpen(false)}
+        />
         <SettingsScreen
           visible={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           user={user}
         />
       </ProfileModal>
+      <BackupScreen visible={backupOpen} onClose={() => setBackupOpen(false)} />
       <UpdateScreen
         visible={updateOpen}
         onClose={() => setUpdateOpen(false)}
@@ -850,13 +986,13 @@ export function MainApp({ token, onLogout }) {
         onClose={() => setNewRepoOpen(false)}
         onCreate={createNewRepo}
       />
-      <GhIncomingLinks />
+      <GhIncomingLinks onNotifications={() => goTo(2)} />
     </View>
     </GhLinkContext.Provider>
     </MeContext.Provider>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   containerMain: { flex: 1, backgroundColor: C.bg },
-});
+}));

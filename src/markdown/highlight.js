@@ -1,7 +1,24 @@
 import React from 'react';
 import { Text } from 'react-native';
+import { C } from '../theme/colors';
 
-const HL_COL = { c: '#9198a1', s: '#a5d6ff', n: '#79c0ff', k: '#ff7b72', f: '#d2a8ff' };
+const HL_COL = {
+  get c() {
+    return C.hlC;
+  },
+  get s() {
+    return C.hlS;
+  },
+  get n() {
+    return C.hlN;
+  },
+  get k() {
+    return C.hlK;
+  },
+  get f() {
+    return C.hlF;
+  },
+};
 
 const HL_KW = new Set(
   (

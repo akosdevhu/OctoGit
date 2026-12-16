@@ -7,6 +7,7 @@ import { ghGetAll, ghSend } from '../../services/githubApi';
 import { sharedStyles } from '../../styles/shared';
 import { C } from '../../theme/colors';
 import { withDetail } from '../../utils/errors';
+import { ListInput } from '../../components/editor/ListInput';
 
 export function MergeSheet({ pr, repoInfo, owner, name, token, onClose, onDone }) {
   const base = `/repos/${owner}/${name}`;
@@ -62,7 +63,7 @@ export function MergeSheet({ pr, repoInfo, owner, name, token, onClose, onDone }
           <Text style={[sharedStyles.editLabel, { marginTop: 8 }]}>{tr('Commit címe')}</Text>
           <TextInput style={sharedStyles.commitInput} value={ct} onChangeText={setCt} placeholder={defTitle} placeholderTextColor={C.dim} />
           <Text style={sharedStyles.editLabel}>{tr('Commit leírása')}</Text>
-          <TextInput
+          <ListInput
             style={[sharedStyles.commitInput, { minHeight: 90 }]}
             value={cm}
             onChangeText={setCm}

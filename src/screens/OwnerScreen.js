@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, StyleSheet, Modal, ActivityIndicator, Image, Linking } from 'react-native';
+import { View, Text, ScrollView, Modal, ActivityIndicator, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { RepoCard } from '../components/RepoCard';
 import { Btn } from '../components/ui/Btn';
 import { EmptyText } from '../components/ui/EmptyText';
 import { AText } from '../i18n/hooks';
 import { tr } from '../i18n/index';
-import { RepoScreen } from './RepoScreen';
+import { lazyScreen } from '../utils/lazyScreen';
 import { ghGet } from '../services/githubApi';
 import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
@@ -14,6 +14,11 @@ import { ic } from '../theme/icons';
 import { errText } from '../utils/errors';
 import { fmt, fmtDate } from '../utils/format';
 import { openExternal } from '../utils/links';
+import { themedStyles } from '../theme/theme';
+import { NetImage } from '../components/ui/NetImage';
+
+const RepoScreen = lazyScreen(() => require('./RepoScreen').RepoScreen);
+const ProfileListScreen = lazyScreen(() => require('./ProfileListScreen').ProfileListScreen);
 
 export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose }) {
   const [user, setUser] = useState(null);
@@ -24,6 +29,7 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
+  const [statList, setStatList] = useState(null); // 'repos' | 'followers' | 'following'
   const alive = useRef(true);
   const PER = 30;
 
@@ -130,7 +136,7 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
               <View style={sharedStyles.profileHead}>
                 <View style={sharedStyles.bigAvatar}>
                   {user.avatar_url ? (
-                    <Image source={{ uri: user.avatar_url }} style={sharedStyles.bigAvatarImg} />
+                    <NetImage uri={user.avatar_url} size={96} style={sharedStyles.bigAvatarImg} />
                   ) : (
                     <Text style={sharedStyles.bigAvatarText}>{String(login)[0].toUpperCase()}</Text>
                   )}
@@ -153,21 +159,21 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
                 {!!site && (
                   <Btn style={styles.ownerMetaRow} onPress={() => Linking.openURL(site).catch(() => {})}>
                     <Ionicons name="link-outline" size={14} color={ic('link-outline')} />
-                    <Text style={[styles.ownerMetaText, { color: '#4da3ff' }]} numberOfLines={1}>{user.blog}</Text>
+                    <Text style={[styles.ownerMetaText, { color: C.blue }]} numberOfLines={1}>{user.blog}</Text>
                   </Btn>
                 )}
               </View>
 
               <View style={sharedStyles.statBoxes}>
                 {[
-                  { n: fmt(user.public_repos || 0), l: 'Repó' },
-                  { n: fmt(user.followers || 0), l: 'Követő' },
-                  ...(user.type === 'Organization' ? [] : [{ n: fmt(user.following || 0), l: 'Követett' }]),
+                  { n: fmt(user.public_repos || 0), l: 'Repó', k: 'repos' },
+                  { n: fmt(user.followers || 0), l: 'Követő', k: 'followers' },
+                  ...(user.type === 'Organization' ? [] : [{ n: fmt(user.following || 0), l: 'Követett', k: 'following' }]),
                 ].map((st) => (
-                  <View key={st.l} style={sharedStyles.statBox}>
+                  <Btn key={st.l} style={sharedStyles.statBox} activeOpacity={0.6} onPress={() => setStatList(st.k)}>
                     <Text style={sharedStyles.statNum}>{st.n}</Text>
                     <Text style={sharedStyles.statLabel}>{tr(st.l)}</Text>
-                  </View>
+                  </Btn>
                 ))}
               </View>
 
@@ -191,6 +197,7 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
           )}
         </ScrollView>
       </View>
+      {!!statList && !!user && <ProfileListScreen kind={statList} user={user} onClose={() => setStatList(null)} />}
       {!!open && (
         <RepoScreen
           repo={open}
@@ -205,10 +212,10 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   ownerBio: { color: C.soft, fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 10, paddingHorizontal: 12 },
   ownerMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
   ownerMetaText: { color: C.muted, fontSize: 13, flexShrink: 1 },
   secondaryBtn: { padding: 14, alignItems: 'center', marginTop: 4 },
   secondaryBtnText: { color: C.muted, fontSize: 14 },
-});
+}));
