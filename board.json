@@ -1,5 +1,15 @@
 [
   {
+    "id": "1797846294637",
+    "title": "OctoGit v0.6 roadmap",
+    "body": "Hi everyone, in the next update I’ll focus more on stability. My main goal is to fix and refine the existing features.\nIn addition, here are the features to expect:\n\n- **Full file management**: Move and delete files\n- **Downloads**: Downloads will happen natively through the app rather than on the web\n- **Liquid Glass**: I’ll finish creating the Liquid Glass theme\n- **Device Flow**: I’ll introduce GitHub Device Flow, the foundations of which have been in the code for a long time\n\nThis update will take a little longer than usual. I’ll do my best to make every feature as polished as possible. Thank you for your patience and for using the app. \n\nP.S. I welcome any ideas for theme kits.",
+    "date": "2026-12-21T09:44:54.637Z",
+    "rx": {
+      "commit": "3e7c24353bb6d61f701c4d02d40b7cbb774e4c45",
+      "comment": 216366290
+    }
+  },
+  {
     "id": "1796149343197",
     "title": "Hey Everyone!",
     "body": "Thank you for using OctoGit. This is the Monaco update, the first non-beta version of the app. I've already noticed some bugs, which I'll fix with the brand new OTA update as soon as possible. Thank you for being here.\n\nakosdevhu",
