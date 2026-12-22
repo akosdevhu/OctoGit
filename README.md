@@ -20,7 +20,7 @@ A modern GitHub client designed to bring repository management, code editing, an
 
 <br/>
 
-[![Join Discord](https://img.shields.io/badge/Discord-Join%20the%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://https://discord.gg/sEv4MGhVpM)
+[![Join Discord](https://img.shields.io/badge/Discord-Join%20the%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/sEv4MGhVpM)
 
 </div>
 
