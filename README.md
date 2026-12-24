@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="octogitbanner.png" width="300%" alt="OctoGit Banner" />
+<img src="octogitbanner.png" width="500%" alt="OctoGit Banner" />
 
 <br/>
 
@@ -10,8 +10,8 @@ A modern GitHub client designed to bring repository management, code editing, an
 
 <br/>
 
-![Platform](https://img.shields.io/badge/Platform-Mobile-blue?style=for-the-badge)
-![Status](https://img.shields.io/badge/Status-In%20Development-orange?style=for-the-badge)
+![Platform](https://img.shields.io/badge/Platform-Android-blue?style=for-the-badge)
+![Status](https://img.shields.io/badge/Status-Public%20Beta-orange?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
 <br/>
@@ -20,7 +20,7 @@ A modern GitHub client designed to bring repository management, code editing, an
 
 <br/>
 
-[![Join Discord](https://img.shields.io/badge/Discord-Join%20the%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/hHKrJB62Ah)
+[![Join Discord](https://img.shields.io/badge/Discord-Join%20the%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/sEv4MGhVpM)
 
 </div>
 
@@ -32,7 +32,7 @@ OctoGit is a mobile GitHub client built to provide a more practical and efficien
 
 While traditional mobile interfaces often focus on browsing and viewing content, OctoGit aims to bring essential development workflows directly to your phone.
 
-Combining a refined interface with repository management, editing capabilities, and gesture-based interactions, OctoGit aims to make working with GitHub on mobile more accessible.
+Combining a refined interface with repository management, editing capabilities, and gesture-based interactions, OctoGit makes working with GitHub on mobile more accessible.
 
 **A complete GitHub workspace, designed for mobile.**
 
@@ -41,12 +41,14 @@ Combining a refined interface with repository management, editing capabilities, 
 | Feature | Description |
 |:---|:---|
 | **Code & README Editing** | Edit repository files, update documentation, and upload assets directly from your device. |
-| **Release Management** | View, create, and manage repository releases with image support from a dedicated interface. |
-| **OLED-Friendly Interface** | A clean dark interface enhanced with glass-style UI elements for readability and comfortable mobile use. |
-| **Repository Management** | Browse repositories, explore file structures, and access your GitHub content. |
+| **Release & Store Management** | View, create, and manage repository releases with image support and Orion Store submission tools. |
+| **Theme Kits** | Customize your experience with multiple visual styles including OLED dark, Material 3, Liquid Glass, Minimal, and custom palettes. |
+| **Repository Management** | Browse repositories, explore file structures, pin projects, and access your GitHub content. |
+| **OctoWrapped** | Explore a personalized, animated year-in-review summary of your GitHub activity. |
+| **Backup & Restore** | Back up and restore your app preferences and configuration safely. |
 | **Explore** | Discover trending repositories and keep up with updates from followed projects. |
-| **Deep Linking** | Open official GitHub links directly in the app and stay informed with updater notifications.|
-| **OTA Updates** | Receive seamless Over-The-Air updates for quick fixes and minor improvements without full reinstalls. |
+| **Deep Linking** | Open official GitHub links directly in the app and stay informed with updater notifications. |
+| **Hybrid Updates (GitHub + OTA)** | Major binary builds are published on GitHub Releases (Obtainium & Orion Store compatible), while minor tweaks and fixes ship via EAS Update (OTA) inside the app. |
 
 ## Design Philosophy
 
@@ -64,9 +66,11 @@ The following roadmap outlines the planned development of OctoGit.
 - [x] Repository browser and file tree viewer
 - [x] Direct file and README editor
 - [x] File uploads and asset management
-- [x] Quick-access Releases section
+- [x] Quick-access Releases section & Orion Store integration
 - [x] Gesture-based notification management
 - [x] Repository pinning and management gestures
+- [ ] Theme kits (Material 3, Liquid Glass, Orginial, Minimal) & backup support
+- [x] OctoWrapped experience
 - [ ] Integrated TOTP authenticator
 - [x] Initial public release on GitHub and Orion Store
 
@@ -89,6 +93,7 @@ OctoGit is open-source software licensed under the [MIT License](LICENSE).
 - GitHub: [@akosdevhu](https://github.com/akosdevhu)
 - Instagram: [@akosdevhu](https://www.instagram.com/akosdevhu?jplx=OHU1azg0dGsxemF0)
 - Email: [akosdevhu@gmail.com](mailto:akosdevhu@gmail.com)
+- Website: [Website](https://akosdevhu.github.io/OctoGit/)
 - Discord: [Join our Discord server](https://discord.gg/hHKrJB62Ah)
 
 ---

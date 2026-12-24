@@ -1,0 +1,978 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Developer — akosdevhu</title>
+<meta name="description" content="Meet the independent developer behind OctoGit and QuickWallet.">
+<meta name="theme-color" content="#f3efdf">
+
+<style>
+:root {
+  --paper: #f3efdf;
+  --paper-dark: #e9e3d1;
+  --ink: #242820;
+  --muted: #65685d;
+  --green: #557b50;
+  --green-dark: #385b38;
+  --line: #34372d;
+  --white: #fffdf5;
+  --font: "Trebuchet MS", "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 30px;
+}
+
+body {
+  background:
+    radial-gradient(rgba(40,40,30,.055) .7px, transparent .7px);
+  background-size: 7px 7px;
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  line-height: 1.7;
+  overflow-x: hidden;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button, a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 4px;
+}
+
+.container {
+  width: min(1050px, calc(100% - 44px));
+  margin-inline: auto;
+}
+
+::selection {
+  background: #a9c49b;
+  color: var(--ink);
+}
+
+/* HEADER */
+
+.topbar {
+  padding: 23px 0;
+}
+
+.topbar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.back-link {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 700;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 2px;
+}
+
+/* HERO */
+
+.hero {
+  position: relative;
+  padding: 90px 0 110px;
+}
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: 1.15fr .85fr;
+  align-items: center;
+  gap: 65px;
+}
+
+.small-label {
+  display: inline-block;
+  color: var(--green-dark);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  transform: rotate(-2deg);
+  margin-bottom: 22px;
+}
+
+.hero h1 {
+  font-family: Georgia, serif;
+  font-size: clamp(48px, 7vw, 82px);
+  line-height: .99;
+  letter-spacing: -4px;
+  font-weight: 700;
+}
+
+.hero h1 span {
+  color: var(--green);
+  font-style: italic;
+  position: relative;
+  white-space: nowrap;
+}
+
+.hero-description {
+  max-width: 520px;
+  margin-top: 28px;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.9;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 32px;
+}
+
+.sketch-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 21px;
+  background: var(--green);
+  color: white;
+  font-size: 13px;
+  font-weight: 800;
+  border: 2px solid var(--ink);
+  border-radius: 9px 13px 8px 12px;
+  box-shadow: 4px 4px 0 var(--ink);
+  transform: rotate(-1deg);
+  transition: .2s ease;
+}
+
+.sketch-button:hover {
+  transform: translate(-2px,-2px) rotate(0deg);
+  box-shadow: 6px 6px 0 var(--ink);
+}
+
+.sketch-button.secondary {
+  background: var(--white);
+  color: var(--ink);
+  transform: rotate(1deg);
+}
+
+/* PROFILE IMAGE */
+
+.profile-area {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 350px;
+}
+
+.profile-frame {
+  position: relative;
+  width: min(290px, 75vw);
+  aspect-ratio: 1;
+  padding: 10px;
+  background: var(--white);
+  border: 3px solid var(--ink);
+  border-radius: 47% 53% 45% 55% / 52% 43% 57% 48%;
+  transform: rotate(4deg);
+  box-shadow: 9px 10px 0 rgba(36,40,32,.16);
+}
+
+.profile-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border: 2px solid var(--ink);
+  border-radius: inherit;
+}
+
+.profile-note {
+  position: absolute;
+  right: -15px;
+  bottom: 32px;
+  padding: 9px 15px;
+  background: #d7e3c9;
+  border: 2px solid var(--ink);
+  border-radius: 5px 12px 6px 10px;
+  font-family: Georgia, serif;
+  font-size: 15px;
+  font-style: italic;
+  font-weight: 700;
+  transform: rotate(-6deg);
+}
+
+.doodle {
+  position: absolute;
+  color: var(--green);
+  pointer-events: none;
+}
+
+.doodle-star {
+  top: 20px;
+  right: 12px;
+  font-size: 48px;
+  transform: rotate(12deg);
+}
+
+.doodle-arrow {
+  position: absolute;
+  left: -10px;
+  bottom: 25px;
+  width: 90px;
+  transform: rotate(-12deg);
+}
+
+/* GENERAL SECTIONS */
+
+section {
+  padding: 85px 0;
+  border-top: 2px dashed rgba(36,40,32,.25);
+}
+
+.section-title {
+  margin-bottom: 42px;
+}
+
+.section-title small {
+  color: var(--green-dark);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+.section-title h2 {
+  margin-top: 9px;
+  font-family: Georgia, serif;
+  font-size: clamp(34px, 5vw, 49px);
+  letter-spacing: -2px;
+  line-height: 1.1;
+}
+
+.section-title p {
+  margin-top: 13px;
+  max-width: 560px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* ABOUT */
+
+.about-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 55px;
+  align-items: start;
+}
+
+.about-text {
+  font-size: 15px;
+  color: var(--muted);
+  line-height: 2;
+}
+
+.about-text p + p {
+  margin-top: 17px;
+}
+
+.note-card {
+  position: relative;
+  padding: 28px;
+  background: #e6edda;
+  border: 2px solid var(--ink);
+  border-radius: 8px 15px 9px 13px;
+  box-shadow: 6px 6px 0 var(--ink);
+  transform: rotate(1deg);
+}
+
+.note-card h3 {
+  font-family: Georgia, serif;
+  font-size: 23px;
+  margin-bottom: 12px;
+}
+
+.note-card p {
+  color: #555d50;
+  font-size: 13px;
+}
+
+.note-card .note-decoration {
+  position: absolute;
+  right: 16px;
+  top: 10px;
+  color: var(--green);
+  font-size: 25px;
+}
+
+/* PROJECTS */
+
+.projects {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24px;
+}
+
+.project {
+  position: relative;
+  padding: 26px;
+  min-height: 245px;
+  background: var(--white);
+  border: 2px solid var(--ink);
+  border-radius: 10px 16px 9px 13px;
+  box-shadow: 5px 6px 0 var(--ink);
+  transition: transform .2s;
+}
+
+.project:nth-child(2) {
+  transform: rotate(1deg);
+}
+
+.project:nth-child(1) {
+  transform: rotate(-.7deg);
+}
+
+.project:hover {
+  transform: translateY(-5px) rotate(0deg);
+}
+
+.project-number {
+  color: var(--green);
+  font-family: Georgia, serif;
+  font-size: 13px;
+  font-style: italic;
+}
+
+.project h3 {
+  margin-top: 16px;
+  font-family: Georgia, serif;
+  font-size: 27px;
+}
+
+.project p {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.project-link {
+  display: inline-block;
+  margin-top: 20px;
+  color: var(--green-dark);
+  font-size: 13px;
+  font-weight: 900;
+  border-bottom: 1px solid currentColor;
+}
+
+/* PRINCIPLES */
+
+.principles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.principle {
+  padding: 10px 16px;
+  background: #e4e9d8;
+  border: 1.7px solid var(--ink);
+  border-radius: 7px 12px 8px 10px;
+  font-size: 13px;
+  font-weight: 800;
+  transform: rotate(-1deg);
+}
+
+.principle:nth-child(even) {
+  transform: rotate(1deg);
+  background: #f9f5e9;
+}
+
+/* CONTACT */
+
+.contact-card {
+  position: relative;
+  text-align: center;
+  padding: 55px 25px;
+  background: #dce7d1;
+  border: 2px solid var(--ink);
+  border-radius: 12px 19px 10px 16px;
+  box-shadow: 7px 7px 0 var(--ink);
+}
+
+.contact-card h2 {
+  font-family: Georgia, serif;
+  font-size: clamp(32px,5vw,48px);
+  line-height: 1.15;
+}
+
+.contact-card p {
+  margin: 15px auto 25px;
+  max-width: 470px;
+  color: #596253;
+  font-size: 14px;
+}
+
+/* FOOTER */
+
+footer {
+  padding: 35px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+footer a {
+  color: var(--green-dark);
+  font-weight: 800;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 750px) {
+  .container {
+    width: calc(100% - 40px);
+  }
+
+  .hero {
+    padding: 65px 0 80px;
+  }
+
+  .hero-grid,
+  .about-grid {
+    grid-template-columns: 1fr;
+    gap: 42px;
+  }
+
+  .hero-grid {
+    text-align: center;
+  }
+
+  .hero-description {
+    margin-inline: auto;
+  }
+
+  .hero-actions {
+    justify-content: center;
+  }
+
+  .profile-area {
+    min-height: 300px;
+    margin-inline: auto;
+    width: min(100%, 360px);
+  }
+
+  .profile-frame {
+    width: 245px;
+  }
+
+  .doodle-star {
+    right: 20px;
+  }
+
+  .doodle-arrow {
+    left: 5px;
+  }
+
+  .projects {
+    grid-template-columns: 1fr;
+    gap: 23px;
+  }
+
+  .project {
+    min-height: unset;
+  }
+
+  .project:nth-child(n) {
+    transform: rotate(0deg);
+  }
+
+  section {
+    padding: 65px 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .container {
+    width: calc(100% - 34px);
+  }
+
+  /* HEADER */
+
+  .topbar {
+    padding: 19px 0;
+  }
+
+  .back-link {
+    font-size: 12px;
+  }
+
+  /* HERO */
+
+  .hero {
+    padding: 55px 0 65px;
+  }
+
+  .small-label {
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    margin-bottom: 19px;
+  }
+
+  .hero h1 {
+    font-size: clamp(39px, 11.5vw, 52px);
+    letter-spacing: -2.5px;
+    line-height: 1.04;
+  }
+
+  .hero-description {
+    margin-top: 22px;
+    font-size: 14px;
+    line-height: 1.85;
+  }
+
+  .hero-actions {
+    flex-direction: column;
+    gap: 15px;
+    margin-top: 27px;
+  }
+
+  .sketch-button {
+    width: 100%;
+    min-height: 46px;
+    padding: 11px 15px;
+    font-size: 12px;
+  }
+
+  /* PROFILE */
+
+  .profile-area {
+    min-height: 255px;
+    margin-top: 5px;
+  }
+
+  .profile-frame {
+    width: min(220px, 65vw);
+    padding: 8px;
+    border-width: 2px;
+  }
+
+  .profile-frame img {
+    border-width: 2px;
+  }
+
+  .profile-note {
+    right: 0;
+    bottom: 20px;
+    padding: 7px 11px;
+    font-size: 13px;
+  }
+
+  .doodle-star {
+    top: 0;
+    right: 15px;
+    font-size: 38px;
+  }
+
+  .doodle-arrow {
+    width: 65px;
+    left: 0;
+    bottom: 12px;
+  }
+
+  /* SECTIONS */
+
+  section {
+    padding: 55px 0;
+  }
+
+  .section-title {
+    margin-bottom: 30px;
+  }
+
+  .section-title small {
+    font-size: 10px;
+    letter-spacing: 1.5px;
+  }
+
+  .section-title h2 {
+    font-size: clamp(30px, 8vw, 39px);
+    letter-spacing: -1.5px;
+  }
+
+  .section-title p {
+    font-size: 13px;
+    line-height: 1.8;
+  }
+
+  /* ABOUT */
+
+  .about-grid {
+    gap: 30px;
+  }
+
+  .about-text {
+    font-size: 13px;
+    line-height: 1.9;
+  }
+
+  .about-text p + p {
+    margin-top: 15px;
+  }
+
+  .note-card {
+    padding: 23px;
+    transform: rotate(0deg);
+    box-shadow: 4px 5px 0 var(--ink);
+  }
+
+  .note-card h3 {
+    font-size: 21px;
+  }
+
+  .note-card p {
+    font-size: 12px;
+    line-height: 1.8;
+  }
+
+  /* PROJECTS */
+
+  .projects {
+    gap: 20px;
+  }
+
+  .project {
+    padding: 22px;
+    border-radius: 9px 13px 8px 11px;
+    box-shadow: 4px 5px 0 var(--ink);
+  }
+
+  .project-number {
+    font-size: 11px;
+  }
+
+  .project h3 {
+    margin-top: 13px;
+    font-size: 25px;
+  }
+
+  .project p {
+    font-size: 12px;
+    line-height: 1.8;
+  }
+
+  .project-link {
+    font-size: 12px;
+  }
+
+  /* PRINCIPLES */
+
+  .principles {
+    gap: 10px;
+  }
+
+  .principle {
+    padding: 9px 12px;
+    font-size: 11px;
+  }
+
+  /* CONTACT */
+
+  .contact-card {
+    padding: 37px 20px;
+    box-shadow: 5px 5px 0 var(--ink);
+  }
+
+  .contact-card h2 {
+    font-size: clamp(29px, 8vw, 37px);
+  }
+
+  .contact-card p {
+    font-size: 12px;
+    line-height: 1.8;
+  }
+
+  /* FOOTER */
+
+  footer {
+    padding: 27px 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    font-size: 11px;
+  }
+}
+
+/* EXTRA SMALL PHONES */
+
+@media (max-width: 350px) {
+  .container {
+    width: calc(100% - 28px);
+  }
+
+  .hero h1 {
+    font-size: 38px;
+  }
+
+  .profile-frame {
+    width: 195px;
+  }
+
+  .profile-area {
+    min-height: 230px;
+  }
+
+  .principle {
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<header class="topbar">
+  <div class="container topbar-inner">
+    <a class="back-link" href="index.html">← Back to OctoGit</a>
+  </div>
+</header>
+
+<main>
+
+<!-- HERO -->
+
+<header class="hero container">
+  <div class="hero-grid">
+
+    <div>
+      <span class="small-label">A little about the creator</span>
+
+      <h1>
+        Hi, I'm<br>
+        <span>akosdevhu.</span>
+      </h1>
+
+      <p class="hero-description">
+        An independent developer interested in building useful
+        mobile applications, exploring creative interfaces and
+        turning ideas into real projects.
+      </p>
+
+      <div class="hero-actions">
+        <a class="sketch-button"
+           href="https://github.com/akosdevhu"
+           target="_blank" rel="noopener">
+          Visit my GitHub ↗
+        </a>
+
+        <a class="sketch-button secondary"
+           href="#projects">
+          Explore my projects
+        </a>
+      </div>
+    </div>
+
+    <div class="profile-area">
+      <span class="doodle doodle-star">✳</span>
+
+      <div class="profile-frame">
+        <img
+          src="https://github.com/akosdevhu.png"
+          alt="akosdevhu GitHub profile picture"
+          loading="eager">
+      </div>
+
+      <div class="profile-note">That's me!</div>
+
+      <svg class="doodle-arrow" viewBox="0 0 100 60"
+           fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M5 45 C28 5 65 5 88 28"
+              stroke="currentColor" stroke-width="2.5"
+              stroke-linecap="round"/>
+        <path d="M73 15 L89 28 L70 34"
+              stroke="currentColor" stroke-width="2.5"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+  </div>
+</header>
+
+<!-- ABOUT -->
+
+<section>
+  <div class="container">
+
+    <div class="section-title">
+      <small>01 — The person behind the code</small>
+      <h2>Ideas first. Code follows.</h2>
+    </div>
+
+    <div class="about-grid">
+
+      <div class="about-text">
+        <p>
+          I enjoy creating software that feels simple to use
+          but still offers meaningful features. For me, a good
+          application is not only about what it can do, but also
+          about how naturally people can use it.
+        </p>
+
+        <p>
+          I spend a lot of time experimenting with interface
+          design, mobile experiences and new ideas. I like
+          learning by building, improving and trying different
+          approaches until something feels right.
+        </p>
+
+        <p>
+          My projects are a place where I can combine
+          functionality, creativity and attention to detail.
+        </p>
+      </div>
+
+      <aside class="note-card">
+        <span class="note-decoration">✳</span>
+        <h3>My approach</h3>
+        <p>
+          Build something useful. Make it intuitive.
+          Keep improving the details. Never stop exploring
+          new ideas.
+        </p>
+      </aside>
+
+    </div>
+  </div>
+</section>
+
+<!-- PROJECTS -->
+
+<section id="projects">
+  <div class="container">
+
+    <div class="section-title">
+      <small>02 — Things I've built</small>
+      <h2>Projects & experiments.</h2>
+      <p>
+        A few projects that represent what I enjoy creating.
+      </p>
+    </div>
+
+    <div class="projects">
+
+      <article class="project">
+        <span class="project-number">PROJECT No. 01</span>
+        <h3>OctoGit</h3>
+        <p>
+          An independent mobile GitHub client focused on
+          making repository management and development
+          workflows more comfortable on a phone.
+          Built around customization, useful tools and
+          a carefully designed interface.
+        </p>
+        <a class="project-link"
+           href="https://github.com/akosdevhu/OctoGit"
+           target="_blank" rel="noopener">
+          Explore OctoGit ↗
+        </a>
+      </article>
+
+      <article class="project">
+        <span class="project-number">PROJECT No. 02</span>
+        <h3>QuickWallet</h3>
+        <p>
+          An open-source loyalty card wallet designed
+          to keep digital cards organized and accessible
+          in one simple mobile application.
+        </p>
+        <a class="project-link"
+           href="https://github.com/akosdevhu/QuickWallet"
+           target="_blank" rel="noopener">
+          Explore QuickWallet ↗
+        </a>
+      </article>
+
+    </div>
+  </div>
+</section>
+
+<!-- PRINCIPLES -->
+
+<section>
+  <div class="container">
+
+    <div class="section-title">
+      <small>03 — What matters to me</small>
+      <h2>Small details matter.</h2>
+      <p>
+        The ideas and principles I try to bring into my work.
+      </p>
+    </div>
+
+    <div class="principles">
+      <span class="principle">Thoughtful design</span>
+      <span class="principle">Simplicity</span>
+      <span class="principle">Useful features</span>
+      <span class="principle">Experimentation</span>
+      <span class="principle">Open source</span>
+      <span class="principle">Continuous improvement</span>
+    </div>
+
+  </div>
+</section>
+
+<!-- CONTACT -->
+
+<section>
+  <div class="container">
+
+    <div class="contact-card">
+      <h2>Want to see what I'm building?</h2>
+      <p>
+        Follow my work, explore my repositories
+        or take a look at the projects I'm developing.
+      </p>
+
+      <a class="sketch-button"
+         href="https://github.com/akosdevhu"
+         target="_blank" rel="noopener">
+        Find me on GitHub ↗
+      </a>
+    </div>
+
+  </div>
+</section>
+
+</main>
+
+<footer class="container">
+  <span>Made with curiosity by akosdevhu.</span>
+  <a href="index.html">Back to OctoGit ↑</a>
+</footer>
+
+</body>
+</html>
