@@ -73,3 +73,12 @@ try {
 } catch (e) {
   ExpoSharing = null;
 }
+
+// Liquid Glass (Android): npx expo install expo-android-glass-view@2.2.1
+export let GlassLib = null;
+
+try {
+  GlassLib = require('expo-android-glass-view');
+} catch (e) {
+  GlassLib = null;
+}

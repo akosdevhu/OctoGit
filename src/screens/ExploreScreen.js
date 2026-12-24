@@ -2,34 +2,38 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { View, Text, Animated, PanResponder, ActivityIndicator, Dimensions, Easing } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ActivityRow } from '../components/ActivityRow';
+import { GhAvatar } from '../components/GhAvatar';
 import { FeedCard } from '../components/FeedCard';
 import { FilterSheet } from '../components/FilterSheet';
 import { PullScroll } from '../components/PullScroll';
+import { StickyBar } from '../components/StickyBar';
 import { WatchSwipe } from '../components/WatchSwipe';
 import { Btn } from '../components/ui/Btn';
 import { EmptyText } from '../components/ui/EmptyText';
-import { SearchBar } from '../components/ui/SearchBar';
+import { dockRowHeight, dockTravel } from '../components/SearchDock';
+import { exploreDock, useDockScroll } from '../navigation/searchDock';
 import { SegmentedPill } from '../components/ui/SegmentedPill';
 import { EXPLORE_VIEWS } from '../data/explore';
 import { useProgressive } from '../hooks/useProgressive';
-import { tr } from '../i18n/index';
+import { T2, tr } from '../i18n/index';
 import { OwnerScreen } from './OwnerScreen';
 import { demoXActivity } from '../services/demo/demoData';
 import { fetchTrending } from '../services/exploreApi';
-import { ghGet, repoToFeed, searchRepos } from '../services/githubApi';
+import { ghGet, repoToFeed, searchRepos, searchUsers } from '../services/githubApi';
 import { fetchReleaseFeed } from '../services/releaseFeed';
 import { sharedStyles } from '../styles/shared';
 import { C, GLASS, SQ } from '../theme/colors';
-import { ic } from '../theme/icons';
 import { BOTTOM_EXTRA, HeaderInsetContext } from '../theme/insets';
-import { moveTo } from '../theme/motion';
+import { onDataChanged } from '../utils/dataEvents';
 import { errText } from '../utils/errors';
 import { fmt, fmtDate } from '../utils/format';
-import { isM3, themedStyles } from '../theme/theme';
+import { themedStyles } from '../theme/theme';
+import { GlassCard } from '../components/glass/GlassCard';
 
 export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleStar, onToggleWatch, onOpen }) {
   const hdrInset = React.useContext(HeaderInsetContext);
-  const [query, setQuery] = useState('');
+  // A keresőmező a fejlécbe úszó külön rétegben van (SearchDock), a szövege a közös állapotból jön.
+  const { query } = exploreDock.use();
   const [filter, setFilter] = useState('activity');
   const [range, setRange] = useState('week');
   const [lang, setLang] = useState('all');
@@ -41,10 +45,13 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
   const [evLoading, setEvLoading] = useState(false);
   const [evError, setEvError] = useState('');
   const [results, setResults] = useState(null);
+  const [searchKind, setSearchKind] = useState('repos');
+  const [userResults, setUserResults] = useState(null);
   // Hosszú listáknál az elemek adagonként épülnek fel (az első képkocka olcsó marad).
   const shownItems = useProgressive(items);
   const shownEvents = useProgressive(events);
   const shownResults = useProgressive(results);
+  const shownUsers = useProgressive(userResults);
   const [searching, setSearching] = useState(false);
   const [searchErr, setSearchErr] = useState('');
   const [ownerView, setOwnerView] = useState(null);
@@ -53,12 +60,19 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
   const aseq = useRef(0);
   const searchOn = query.trim().length > 0;
   const [filterOpen, setFilterOpen] = useState(false);
+  const [restH, setRestH] = useState(64);
+  const rowH = dockRowHeight();
   const showFilterBtn = !searchOn && filter === 'trending';
   const filtersActive = range !== 'week' || lang !== 'all';
-  const filterAnim = useRef(new Animated.Value(showFilterBtn ? 1 : 0)).current;
   useEffect(() => {
-    moveTo(filterAnim, { toValue: showFilterBtn ? 1 : 0, stiffness: 210, damping: 22, mass: 0.9, useNativeDriver: false }).start();
-  }, [showFilterBtn, filterAnim]);
+    exploreDock.set({ filterVisible: showFilterBtn, filtersActive });
+  }, [showFilterBtn, filtersActive]);
+  useEffect(() => {
+    exploreDock.set({ onFilter: () => setFilterOpen(true) });
+  }, []);
+  const travel = dockTravel(hdrInset);
+  const [viewH, setViewH] = useState(0);
+  const { lift, scrollProps } = useDockScroll(exploreDock, travel, rowH);
 
   const pageX = useRef(new Animated.Value(0)).current;
   const posRef = useRef(0);
@@ -146,27 +160,31 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
     const id = ++sseq.current;
     if (!q) {
       setResults(null);
+      setUserResults(null);
       setSearching(false);
       setSearchErr('');
       return undefined;
     }
     setSearching(true);
     setSearchErr('');
+    const users = searchKind === 'users';
     const t = setTimeout(async () => {
       try {
-        const list = await searchRepos(token, q);
+        const list = users ? await searchUsers(token, q) : await searchRepos(token, q);
         if (sseq.current !== id) return;
-        setResults(list);
+        if (users) setUserResults(list);
+        else setResults(list);
       } catch (e) {
         if (sseq.current !== id) return;
-        setResults([]);
+        if (users) setUserResults([]);
+        else setResults([]);
         setSearchErr(errText(e));
       } finally {
         if (sseq.current === id) setSearching(false);
       }
     }, 450);
     return () => clearTimeout(t);
-  }, [query, token]);
+  }, [query, token, searchKind]);
 
   const load = useCallback(async () => {
     const id = ++lseq.current;
@@ -216,6 +234,9 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
   useEffect(() => {
     loadActivity();
   }, [loadActivity]);
+
+  // Saját módosítás (pl. új kiadás) után a kiadás-hírfolyam is frissül.
+  useEffect(() => onDataChanged(() => loadActivity()), [loadActivity]);
 
   const refresh = () => {
     if (filter === 'activity') loadActivity();
@@ -306,11 +327,29 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
   };
 
   let body;
+  let barExtra;
   if (searchOn) {
-    const list = shownResults || [];
+    const users = searchKind === 'users';
+    const list = (users ? shownUsers : shownResults) || [];
+    const KINDS = [
+      ['repos', T2('Repók', 'Repos'), 'book-outline'],
+      ['users', T2('Fiókok', 'Accounts'), 'people-outline'],
+    ];
+    barExtra = (
+      <View style={styles.kindRow}>
+        {KINDS.map(([k, label, icon]) => (
+          <Btn key={k} style={[styles.kindChip, searchKind === k && styles.kindChipOn]} onPress={() => setSearchKind(k)} activeOpacity={0.8}>
+            <Ionicons name={icon} size={15} color={searchKind === k ? C.text : C.muted} />
+            <Text style={[styles.kindText, searchKind === k && { color: C.text }]}>{label}</Text>
+          </Btn>
+        ))}
+      </View>
+    );
     body = (
       <>
-        <Text style={styles.feedSearchNote}>{tr('Keresés a GitHub összes repója között')}</Text>
+        <Text style={styles.feedSearchNote}>
+          {users ? T2('Keresés a GitHub összes felhasználója és szervezete között', 'Searching all GitHub users and organizations') : tr('Keresés a GitHub összes repója között')}
+        </Text>
         <View style={sharedStyles.listPad}>
           {!!searchErr && <EmptyText>{searchErr}</EmptyText>}
           {searching && list.length > 0 && <ActivityIndicator color={C.muted} style={{ marginBottom: 12 }} />}
@@ -318,6 +357,19 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
             <ActivityIndicator color={C.muted} style={{ marginVertical: 28 }} />
           ) : list.length === 0 && !searchErr ? (
             <EmptyText>Nincs találat.</EmptyText>
+          ) : users ? (
+            list.map((u) => (
+              <GlassCard as={Btn} key={u.login} style={sharedStyles.feedCard} onPress={() => setOwnerView(u.login)} activeOpacity={0.85}>
+                <View style={sharedStyles.rowCenter}>
+                  <GhAvatar uri={u.avatar} login={u.login} size={46} square={u.type === 'Organization'} style={{ marginRight: 12 }} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={sharedStyles.devName} numberOfLines={1}>{u.login}</Text>
+                    <Text style={styles.feedSearchType}>{u.type === 'Organization' ? T2('Szervezet', 'Organization') : T2('Felhasználó', 'User')}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={C.muted} />
+                </View>
+              </GlassCard>
+            ))
           ) : (
             list.map(renderRepo)
           )}
@@ -325,9 +377,9 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
       </>
     );
   } else {
+    barExtra = <SegmentedPill options={EXPLORE_VIEWS} onChange={settle} ctl={segCtl} getInit={segInit} />;
     body = (
       <>
-        <SegmentedPill options={EXPLORE_VIEWS} onChange={settle} ctl={segCtl} getInit={segInit} />
         <View
           style={{ overflow: 'hidden', minHeight: 420, height: (moving ? Math.max(paneH[0], paneH[1]) : paneH[filter === 'trending' ? 1 : 0]) || undefined }}
           onLayout={(e) => {
@@ -376,49 +428,23 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
   }
 
   return (
-    <View style={sharedStyles.flex}>
+    <View style={sharedStyles.flex} onLayout={(e) => setViewH(e.nativeEvent.layout.height)}>
       <PullScroll
+        {...scrollProps}
         scrollEnabled={!swiping}
-        contentContainerStyle={{ paddingBottom: 120 + BOTTOM_EXTRA }}
-        topInset={hdrInset}
+        contentContainerStyle={{ paddingBottom: 120 + BOTTOM_EXTRA, minHeight: viewH ? viewH + travel : undefined }}
+        // A lista beljebb kezdése állandó (nyitott keresővel számolva), így összehúzódáskor nem ugrik a tartalom.
+        topInset={hdrInset + rowH + restH}
         refreshing={filter === 'activity' ? evLoading : loading}
         onRefresh={refresh}
       >
-        <View style={styles.searchRow}>
-          <SearchBar
-            style={{ flex: 1, marginHorizontal: 0, marginTop: 0 }}
-            value={query}
-            onChange={setQuery}
-            placeholder="Keresés az összes repó között"
-          />
-          <Animated.View
-            pointerEvents={showFilterBtn ? 'auto' : 'none'}
-            style={[
-              styles.filterSlot,
-              {
-                width: filterAnim.interpolate({ inputRange: [0, 1], outputRange: [0, isM3('search') ? 64 : 54], extrapolate: 'clamp' }),
-                marginLeft: filterAnim.interpolate({ inputRange: [0, 1], outputRange: [0, isM3('search') ? 0 : 6], extrapolate: 'clamp' }),
-                opacity: filterAnim.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 0.5, 1], extrapolate: 'clamp' }),
-              },
-            ]}
-          >
-            <Animated.View
-              style={{
-                transform: [
-                  { translateX: filterAnim.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) },
-                  { scale: filterAnim.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) },
-                ],
-              }}
-            >
-              <Btn style={styles.filterBtn} onPress={() => setFilterOpen(true)} activeOpacity={0.8}>
-                <Ionicons name="options-outline" size={isM3('search') ? 24 : 20} color={ic('options-outline')} />
-                {filtersActive && <View style={styles.filterDot} />}
-              </Btn>
-            </Animated.View>
-          </Animated.View>
-        </View>
         {body}
       </PullScroll>
+      <StickyBar top={hdrInset} lift={lift}>
+        {/* A kereső helye: a sáv görgetéskor ennyit csúszik fel, így a váltó kerül a helyére. */}
+        <View style={{ height: rowH }} />
+        <View onLayout={(e) => setRestH(e.nativeEvent.layout.height)}>{barExtra}</View>
+      </StickyBar>
       <FilterSheet
         visible={filterOpen}
         onClose={() => setFilterOpen(false)}
@@ -445,23 +471,12 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
 }
 
 const styles = themedStyles(() => {
-  const M3 = isM3('search');
   return {
+  kindRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6 },
+  kindChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.btn, ...GLASS, borderRadius: SQ, paddingHorizontal: 14, paddingVertical: 8 },
+  kindChipOn: { backgroundColor: 'rgba(56,139,253,0.25)' },
+  kindText: { color: C.muted, fontSize: 13.5, fontWeight: '700' },
+  feedSearchType: { color: C.muted, fontSize: 13, marginTop: 2 },
   feedSearchNote: { color: C.muted, fontSize: 12.5, paddingHorizontal: 18, paddingVertical: 10 },
-  searchRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, marginTop: 2 },
-  // M3: a szűrő gomb pontosan akkora, mint a keresősáv (56 dp), teljesen kerek.
-  filterSlot: M3
-    ? { height: 56, paddingLeft: 8, overflow: 'hidden', justifyContent: 'center' }
-    : { height: 58, marginVertical: -6, paddingVertical: 6, paddingLeft: 4, overflow: 'hidden', justifyContent: 'center' },
-  filterBtn: {
-    width: M3 ? 56 : 46,
-    height: M3 ? 56 : 46,
-    borderRadius: M3 ? 28 : SQ,
-    backgroundColor: C.btn,
-    ...(M3 ? null : GLASS),
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterDot: { position: 'absolute', top: M3 ? 14 : 9, right: M3 ? 14 : 9, width: 8, height: 8, borderRadius: 4, backgroundColor: C.green },
 };
 });

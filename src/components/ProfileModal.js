@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, StatusBar, Platform, Modal, StyleSheet } from 'react-native';
+import { View, Text, StatusBar, Platform, StyleSheet } from 'react-native';
+import { AppModal as Modal } from './glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from './AppAlert';
 import { Btn } from './ui/Btn';
@@ -10,6 +11,10 @@ import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { SH, themedStyles, W } from '../theme/theme';
 import { ProfileListScreen } from '../screens/ProfileListScreen';
+import { GhHost, useGo } from '../navigation/ghNav';
+import { Wallpaper } from './Wallpaper';
+import { GlassCard } from './glass/GlassCard';
+import { BounceScroll } from './glass/BounceScroll';
 
 // A menü három külön kártyában jelenik meg: tartalom, alkalmazás, kilépés.
 const MENU_GROUPS = [
@@ -28,6 +33,24 @@ const MENU_GROUPS = [
   [{ key: 'logout', label: 'Kilépés', icon: 'log-out-outline', danger: true }],
 ];
 
+function MyHead({ user }) {
+  const go = useGo();
+  const openMe = go.user(user.login);
+  return (
+    <View style={styles.head}>
+      <Btn style={styles.avatar} onPress={openMe}>
+        {user.avatar ? (
+          <NetImage uri={user.avatar} size={96} style={styles.avatarImg} />
+        ) : (
+          <Text style={styles.avatarText}>{String(user.name || user.login || '?')[0].toUpperCase()}</Text>
+        )}
+      </Btn>
+      <Text style={styles.name} numberOfLines={1} onPress={openMe}>{user.name}</Text>
+      <Text style={styles.login} numberOfLines={1} onPress={openMe}>@{user.login}</Text>
+    </View>
+  );
+}
+
 export function ProfileModal({ visible, onClose, onLogout, onMenu, user, updateAvail, boardNew, children }) {
   const [statList, setStatList] = useState(null); // 'repos' | 'followers' | 'following'
   return (
@@ -37,25 +60,17 @@ export function ProfileModal({ visible, onClose, onLogout, onMenu, user, updateA
       onRequestClose={onClose}
       statusBarTranslucent
     >
+      <GhHost>
       <View style={styles.profileWrap}>
+        <Wallpaper />
         <View style={styles.profileTop}>
           <RoundBtn icon="close" onPress={onClose} />
         </View>
 
-        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
-          <View style={styles.head}>
-            <View style={styles.avatar}>
-              {user.avatar ? (
-                <NetImage uri={user.avatar} size={96} style={styles.avatarImg} />
-              ) : (
-                <Text style={styles.avatarText}>{String(user.name || user.login || '?')[0].toUpperCase()}</Text>
-              )}
-            </View>
-            <Text style={styles.name} numberOfLines={1}>{user.name}</Text>
-            <Text style={styles.login} numberOfLines={1}>@{user.login}</Text>
-          </View>
+        <BounceScroll contentContainerStyle={{ padding: 20, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
+          <MyHead user={user} />
 
-          <View style={styles.statCard}>
+          <GlassCard as={View} style={styles.statCard}>
             {[
               { n: String(user.repos), l: 'Repó', k: 'repos' },
               { n: String(user.followers), l: 'Követő', k: 'followers' },
@@ -69,10 +84,10 @@ export function ProfileModal({ visible, onClose, onLogout, onMenu, user, updateA
                 </Btn>
               </React.Fragment>
             ))}
-          </View>
+          </GlassCard>
 
           {MENU_GROUPS.map((group, gi) => (
-            <View key={gi} style={styles.menuGroup}>
+            <GlassCard as={View} key={gi} style={styles.menuGroup}>
               {group.map((m, i) => {
                 const tint = m.danger ? '#ef4444' : ic(m.icon);
                 const showNew = (m.key === 'update' && !!updateAvail) || (m.key === 'board' && !!boardNew);
@@ -114,12 +129,13 @@ export function ProfileModal({ visible, onClose, onLogout, onMenu, user, updateA
                   </View>
                 );
               })}
-            </View>
+            </GlassCard>
           ))}
-        </ScrollView>
+        </BounceScroll>
         {children}
         {!!statList && <ProfileListScreen kind={statList} user={user} own onClose={() => setStatList(null)} />}
       </View>
+      </GhHost>
     </Modal>
   );
 }

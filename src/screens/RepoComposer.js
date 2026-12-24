@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, Platform, Modal, ActivityIndicator, KeyboardAvoidingView, Image } from 'react-native';
+import { View, Text, TextInput, Platform, ActivityIndicator, KeyboardAvoidingView, Image } from 'react-native';
+import { AppModal as Modal } from '../components/glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from '../components/AppAlert';
 import { applyMdFormat, HistoryBtns, MdToolbar, useTextHistory } from '../components/editor/MdEditor';
@@ -21,6 +22,9 @@ import { joinPath, validPath } from '../utils/path';
 import { fixRelImgs, localRelImgs, relImgUrl } from '../utils/releaseImages';
 import { isM3, themedStyles } from '../theme/theme';
 import { ListInput } from '../components/editor/ListInput';
+import { Wallpaper } from '../components/Wallpaper';
+import { GlassCard } from '../components/glass/GlassCard';
+import { BounceScroll } from '../components/glass/BounceScroll';
 
 export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, branch, dir, onClose, onDone, onReleased }) {
   const isEdit = kind === 'release' && !!rel;
@@ -691,12 +695,12 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
   const orionBtn = (
     <Btn style={[sharedStyles.cmpGhost, styles.cmpOrion, !!busy && { opacity: 0.6 }]} onPress={() => !busy && sendToOrion()}>
       <Ionicons name="storefront-outline" size={18} color={C.text} />
-      <Text style={sharedStyles.cmpGhostText}>Send it to Orion Store</Text>
+      <Text style={sharedStyles.cmpGhostText}>Send to Orion Store</Text>
     </Btn>
   );
 
   const commitBox = (
-    <View style={styles.cmpCommit}>
+    <GlassCard as={View} style={styles.cmpCommit}>
       <Text style={styles.cmpCommitTitle}>{tr('Commit változtatások')}</Text>
       <TextInput
         style={sharedStyles.commitInput}
@@ -729,12 +733,13 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
           <Text style={sharedStyles.cmpGreenText}>{tr('Commit változtatások')}</Text>
         )}
       </Btn>
-    </View>
+    </GlassCard>
   );
 
   return (
     <Modal animationType="slide" onRequestClose={close} statusBarTranslucent>
       <View style={sharedStyles.repoWrap}>
+        <Wallpaper />
         <View style={sharedStyles.repoHead}>
           <Btn style={sharedStyles.roundBtn} onPress={close}>
             <Ionicons name="close" size={21} color={ic('close')} />
@@ -746,7 +751,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
           {hist && <HistoryBtns h={hist} />}
         </View>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <ScrollView contentContainerStyle={sharedStyles.repoBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <BounceScroll contentContainerStyle={sharedStyles.repoBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {(kind === 'file' || kind === 'folder') && (
               <View>
                 <Text style={sharedStyles.editLabel}>{tr(kind === 'file' ? 'Fájl neve' : 'Mappa neve')}</Text>
@@ -789,7 +794,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
             {kind === 'upload' && (
               <View>
                 {dropBox('Koppints a fájlok kiválasztásához', 'Legfeljebb 100 fájl, egyenként legfeljebb 25 MB.')}
-                {files.length > 0 && <View style={sharedStyles.fileList}>{fileRows}</View>}
+                {files.length > 0 && <GlassCard as={View} style={sharedStyles.fileList}>{fileRows}</GlassCard>}
               </View>
             )}
 
@@ -891,7 +896,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
                 {isEdit && assets.length > 0 && (
                   <View>
                     <Text style={[sharedStyles.editLabel, { marginTop: 14 }]}>{tr('Csatolt fájlok')}</Text>
-                    <View style={sharedStyles.fileList}>
+                    <GlassCard as={View} style={sharedStyles.fileList}>
                       {assets.map((a) => (
                         <View key={`a${a.id}`} style={styles.cmpFile}>
                           <Ionicons name="cube-outline" size={18} color={ic('cube-outline')} />
@@ -902,12 +907,12 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
                           </Btn>
                         </View>
                       ))}
-                    </View>
+                    </GlassCard>
                   </View>
                 )}
                 <Text style={[sharedStyles.editLabel, { marginTop: 14 }]}>{tr('Fájlok csatolása')}</Text>
                 {relPickRow}
-                {files.length > 0 && <View style={sharedStyles.fileList}>{fileRows}</View>}
+                {files.length > 0 && <GlassCard as={View} style={sharedStyles.fileList}>{fileRows}</GlassCard>}
                 {autosave && (
                   <Text style={sharedStyles.cmpHint}>
                     {tr(
@@ -1007,7 +1012,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
                 {commitBox}
               </View>
             )}
-          </ScrollView>
+          </BounceScroll>
         </KeyboardAvoidingView>
       </View>
     </Modal>

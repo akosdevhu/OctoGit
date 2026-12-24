@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, ActivityIndicator, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from '../components/AppAlert';
 import { SetField, SetGroup, SetShell } from '../components/SettingsParts';
@@ -8,12 +8,45 @@ import { FluidSwitch } from '../components/ui/FluidSwitch';
 import { T2, tr, useLang } from '../i18n/index';
 import { ghGet, ghSend } from '../services/githubApi';
 import { ghDelete } from '../services/githubWrite';
+import { adminErr, getSecurity, listBranches, setActions, setAlerts, setFixes, transferRepo } from '../services/repoAdmin';
+import { CollaboratorsScreen, KeysScreen, LabelsScreen, VariablesScreen, WebhooksScreen } from './repoSettings/ManageLists';
+import { PagesScreen, ProtectionScreen } from './repoSettings/ProtectionPages';
 import { sharedStyles } from '../styles/shared';
 import { C, GLASS, SQ } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { themedStyles } from '../theme/theme';
+import { GlassCard } from '../components/glass/GlassCard';
 
 const TOPIC_MAX = 20;
+
+// A PATCH /repos végponttal módosítható logikai beállítások: [API kulcs, alapérték, címke, csoport]
+const FLAGS = [
+  ['has_discussions', false, () => T2('Discussions (viták)', 'Discussions'), 'feat'],
+  ['is_template', false, () => T2('Sablon repó', 'Template repository'), 'feat'],
+  ['web_commit_signoff_required', false, () => T2('Webes commit aláírás (sign-off) kötelező', 'Require sign-off on web commits'), 'feat'],
+  ['allow_squash_merge', true, () => T2('Squash merge engedélyezése', 'Allow squash merging'), 'merge'],
+  ['allow_merge_commit', true, () => T2('Merge commit engedélyezése', 'Allow merge commits'), 'merge'],
+  ['allow_rebase_merge', true, () => T2('Rebase merge engedélyezése', 'Allow rebase merging'), 'merge'],
+  ['allow_auto_merge', false, () => T2('Automatikus egyesítés engedélyezése', 'Allow auto-merge'), 'merge'],
+  ['delete_branch_on_merge', false, () => T2('Ág törlése egyesítés után', 'Delete branch after merge'), 'merge'],
+  ['allow_update_branch', false, () => T2('Ág frissítésének javaslata a PR-en', 'Always suggest updating PR branches'), 'merge'],
+];
+const flagsFrom = (d) => {
+  const o = {};
+  FLAGS.forEach(([k, def]) => {
+    o[k] = d && d[k] !== undefined && d[k] !== null ? !!d[k] : def;
+  });
+  return o;
+};
+const ssFrom = (d) => {
+  const a = d && d.security_and_analysis;
+  if (!a) return null;
+  return {
+    secret: !!(a.secret_scanning && a.secret_scanning.status === 'enabled'),
+    push: !!(a.secret_scanning_push_protection && a.secret_scanning_push_protection.status === 'enabled'),
+    has: { secret: !!a.secret_scanning, push: !!a.secret_scanning_push_protection },
+  };
+};
 
 const normTopics = (raw) =>
   String(raw || '')
@@ -38,6 +71,7 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
   const orig = useRef({
     name: repo.name, description: repo.desc || '', homepage: '', topics: [], isPrivate: !!repo.isPrivate,
     issues: true, wiki: true, projects: true, archived: false,
+    x: flagsFrom(null), ss: null, sec: null, defBranch: '',
   });
   const [name, setName] = useState(repo.name);
   const [desc, setDesc] = useState(repo.desc || '');
@@ -53,6 +87,13 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [x, setX] = useState(() => flagsFrom(null));
+  const [ss, setSs] = useState(null);
+  const [sec, setSec] = useState(null);
+  const [defBranch, setDefBranch] = useState('');
+  const [branches, setBranches] = useState([]);
+  const [sub, setSub] = useState(null);
+  const [newOwner, setNewOwner] = useState('');
 
   useEffect(() => {
     if (!token) return undefined;
@@ -70,8 +111,15 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
           wiki: d.has_wiki !== false,
           projects: d.has_projects !== false,
           archived: !!d.archived,
+          x: flagsFrom(d),
+          ss: ssFrom(d),
+          sec: null,
+          defBranch: d.default_branch || '',
         };
         orig.current = o;
+        setX(o.x);
+        setSs(o.ss);
+        setDefBranch(o.defBranch);
         setName(o.name);
         setDesc(o.description);
         setHomepage(o.homepage);
@@ -81,8 +129,21 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
         setWiki(o.wiki);
         setProjects(o.projects);
         setArchived(o.archived);
-        setCanAdmin(!d.permissions || !!d.permissions.admin);
+        const admin = !d.permissions || !!d.permissions.admin;
+        setCanAdmin(admin);
         setLoading(false);
+        if (admin) {
+          getSecurity(repo.owner, d.name || repo.name, token)
+            .then((sc) => {
+              if (!alive) return;
+              orig.current = { ...orig.current, sec: sc };
+              setSec(sc);
+            })
+            .catch(() => {});
+          listBranches(repo.owner, d.name || repo.name, token)
+            .then((b) => alive && setBranches(b))
+            .catch(() => {});
+        }
       })
       .catch(() => {
         if (!alive) return;
@@ -138,10 +199,20 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
     if (wiki !== o.wiki) body.has_wiki = wiki;
     if (projects !== o.projects) body.has_projects = projects;
     if (archived !== o.archived) body.archived = archived;
+    FLAGS.forEach(([k]) => {
+      if (x[k] !== o.x[k]) body[k] = x[k];
+    });
+    if (defBranch && defBranch !== o.defBranch) body.default_branch = defBranch;
+    if (ss && o.ss && (ss.secret !== o.ss.secret || ss.push !== o.ss.push)) {
+      body.security_and_analysis = {};
+      if (o.ss.has.secret && ss.secret !== o.ss.secret) body.security_and_analysis.secret_scanning = { status: ss.secret ? 'enabled' : 'disabled' };
+      if (o.ss.has.push && ss.push !== o.ss.push) body.security_and_analysis.secret_scanning_push_protection = { status: ss.push ? 'enabled' : 'disabled' };
+    }
     const topicsChanged = names.join(' ') !== o.topics.join(' ');
     setBusy(true);
     setError('');
     let patched = false;
+    let stage = 'main';
     try {
       const oldRef = { owner: repo.owner, name: curRef.current };
       if (!token) {
@@ -157,19 +228,29 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
             url: (d && d.html_url) || `https://github.com/${repo.owner}/${clean}`,
           };
           curRef.current = saved.name;
-          orig.current = { ...o, name: saved.name, description: desc.trim(), homepage: homepage.trim(), isPrivate, issues, wiki, projects, archived };
+          orig.current = { ...o, name: saved.name, description: desc.trim(), homepage: homepage.trim(), isPrivate, issues, wiki, projects, archived, x, ss: ss ? { ...ss } : o.ss, defBranch: defBranch || o.defBranch };
           onSaved(oldRef, saved);
         }
         if (topicsChanged) {
+          stage = 'topics';
           const t = await ghSend('PUT', `${baseNow()}/topics`, token, { names });
           const got = t && Array.isArray(t.names) ? t.names : names;
           orig.current = { ...orig.current, topics: got };
           setTopicList(got);
+          patched = true;
+        }
+        const so = orig.current.sec;
+        if (sec && so) {
+          stage = 'security';
+          const nm = curRef.current;
+          if (sec.alertsKnown && sec.alerts !== so.alerts) await setAlerts(repo.owner, nm, token, sec.alerts);
+          if (sec.fixesKnown && sec.fixes !== so.fixes) await setFixes(repo.owner, nm, token, sec.fixes);
+          if (sec.actions !== null && so.actions !== null && sec.actions !== so.actions) await setActions(repo.owner, nm, token, sec.actions);
         }
       }
       onClose();
     } catch (e) {
-      const msg = patched ? topicErr(e) : errText(e, T2('Nem sikerült menteni.', 'Could not save.'));
+      const msg = stage === 'topics' ? topicErr(e) : stage === 'security' ? adminErr(e, T2('A biztonsági beállításokat nem sikerült frissíteni.', 'Could not update the security settings.')) : errText(e, T2('Nem sikerült menteni.', 'Could not save.'));
       setError(patched ? `${T2('A beállítások mentve, de: ', 'Settings saved, but: ')}${msg}` : msg);
       setBusy(false);
     }
@@ -213,7 +294,52 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
     }
   };
 
+  const doTransfer = () => {
+    const to = newOwner.trim().replace(/^@/, '');
+    if (!to || busy) return;
+    appAlert(
+      T2('Átruházod a repót?', 'Transfer the repo?'),
+      T2(`A(z) ${curRef.current} repó átkerül ide: ${to}. Ezután már nem te leszel a tulajdonosa.`, `${curRef.current} will be transferred to ${to}. You will no longer be its owner.`),
+      [
+        { text: tr('Mégse'), style: 'cancel' },
+        {
+          text: T2('Átruházás', 'Transfer'),
+          style: 'destructive',
+          onPress: async () => {
+            setBusy(true);
+            setError('');
+            try {
+              await transferRepo(repo.owner, curRef.current, token, to);
+              onDeleted({ owner: repo.owner, name: curRef.current });
+              onClose();
+            } catch (e) {
+              setError(adminErr(e, T2('Nem sikerült átruházni a repót.', 'Could not transfer the repo.')));
+              setBusy(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const off = busy || loading || !canAdmin;
+  const flag = (g) =>
+    FLAGS.filter((f) => f[3] === g).map(([k, , label]) => (
+      <React.Fragment key={k}>{swRow(label(), !!x[k], (v) => setX((c) => ({ ...c, [k]: v })))}</React.Fragment>
+    ));
+  const secRow = (label, value, on) => swRow(label, value, on);
+  const live = !!token && !loading && canAdmin;
+  const subRepo = { owner: repo.owner, name: curRef.current };
+  const NAV = [
+    ['collab', 'people-outline', T2('Munkatársak', 'Collaborators')],
+    ['protect', 'shield-checkmark-outline', T2('Ágvédelem', 'Branch protection')],
+    ['pages', 'globe-outline', 'GitHub Pages'],
+    ['hooks', 'link-outline', 'Webhooks'],
+    ['keys', 'key-outline', T2('Deploy kulcsok', 'Deploy keys')],
+    ['vars', 'code-slash-outline', T2('Actions változók', 'Actions variables')],
+    ['labels', 'pricetag-outline', T2('Címkék', 'Labels')],
+  ];
+  const closeSub = () => setSub(null);
   const swRow = (label, value, onChange) => (
     <View style={sharedStyles.setRow}>
       <Text style={[sharedStyles.setLabel, { flex: 1, width: undefined, color: C.text }]}>{label}</Text>
@@ -222,6 +348,7 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
   );
 
   return (
+    <>
     <SetShell
       title={T2('Repó beállításai', 'Repo settings')}
       onClose={onClose}
@@ -238,7 +365,7 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
       }
     >
       <View style={sharedStyles.setGroupWrap}>
-        <View style={[sharedStyles.setGroup, { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }]}>
+        <GlassCard as={View} style={[sharedStyles.setGroup, { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }]}>
           <View style={sharedStyles.cardIcon}>
             <Ionicons
               name={isPrivate ? 'lock-closed-outline' : 'book-outline'}
@@ -250,7 +377,7 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
             <Text style={sharedStyles.cardOwner} numberOfLines={1}>{repo.owner}</Text>
             <Text style={{ color: C.text, fontSize: 20, fontWeight: '800', marginTop: 2 }} numberOfLines={1}>{curRef.current}</Text>
           </View>
-        </View>
+        </GlassCard>
       </View>
       {loading && <ActivityIndicator style={{ marginVertical: 16 }} color={C.soft} />}
       {!!loadErr && <Text style={[sharedStyles.formError, { paddingHorizontal: 30, marginBottom: 12 }]}>{loadErr}</Text>}
@@ -317,12 +444,62 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
         {swRow('Issues', issues, setIssues)}
         {swRow('Wiki', wiki, setWiki)}
         {swRow('Projects', projects, setProjects)}
+        {flag('feat')}
       </SetGroup>
+      {live && branches.length > 1 && (
+        <SetGroup title={T2('Alapértelmezett ág', 'Default branch')}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 14, paddingVertical: 10 }}>
+            {branches.map((b) => (
+              <Btn key={b} style={[styles.topicAddBtn, defBranch === b && { backgroundColor: 'rgba(56,139,253,0.25)' }, { maxWidth: 220 }]} onPress={() => setDefBranch(b)} disabled={off} activeOpacity={0.7}>
+                <Text style={sharedStyles.linkBtnText} numberOfLines={1}>{b}</Text>
+              </Btn>
+            ))}
+          </ScrollView>
+        </SetGroup>
+      )}
+      {live && <SetGroup title={T2('Pull request egyesítés', 'Pull request merging')}>{flag('merge')}</SetGroup>}
+      {live && (sec || ss) && (
+        <SetGroup
+          title={T2('Biztonság és Actions', 'Security and Actions')}
+          footer={T2('Egyes funkciók (pl. secret scanning) csak publikus repónál vagy fizetős csomaggal érhetők el.', 'Some features (e.g. secret scanning) are only available for public repos or on a paid plan.')}
+        >
+          {sec && sec.alertsKnown && secRow(T2('Dependabot riasztások', 'Dependabot alerts'), sec.alerts, (v) => setSec((c) => ({ ...c, alerts: v })))}
+          {sec && sec.fixesKnown && secRow(T2('Automatikus biztonsági javítások', 'Dependabot security updates'), sec.fixes, (v) => setSec((c) => ({ ...c, fixes: v })))}
+          {ss && ss.has.secret && secRow('Secret scanning', ss.secret, (v) => setSs((c) => ({ ...c, secret: v })))}
+          {ss && ss.has.push && secRow(T2('Push védelem (secret scanning)', 'Secret scanning push protection'), ss.push, (v) => setSs((c) => ({ ...c, push: v })))}
+          {sec && sec.actions !== null && secRow('GitHub Actions', sec.actions, (v) => setSec((c) => ({ ...c, actions: v })))}
+        </SetGroup>
+      )}
+      {live && (
+        <SetGroup title={T2('További beállítások', 'More settings')} footer={T2('Ezek a módosítások azonnal életbe lépnek, nem kell hozzájuk a Mentés.', 'These changes apply immediately; no need to press Save.')}>
+          {NAV.map(([k, icon, label]) => (
+            <Btn key={k} style={sharedStyles.setRow} activeOpacity={0.6} onPress={() => setSub(k)} disabled={busy}>
+              <Ionicons name={icon} size={19} color={ic(icon)} />
+              <Text style={[sharedStyles.setLabel, { flex: 1, width: undefined, color: C.text }]}>{label}</Text>
+              <Ionicons name="chevron-forward" size={16} color={C.muted} />
+            </Btn>
+          ))}
+        </SetGroup>
+      )}
       {!!error && <Text style={[sharedStyles.formError, { paddingHorizontal: 30, marginTop: -4, marginBottom: 16 }]}>{error}</Text>}
       <SetGroup
         title={T2('Veszélyzóna', 'Danger zone')}
         footer={T2('A törlés végleges: a repó, a kódja, az issue-k és a pull requestek is elvesznek. A megerősítéshez írd be a repó nevét.', 'Deleting is permanent: the repo, its code, issues and pull requests are lost. Type the repo name to confirm.')}
       >
+        {!!token && (
+          <SetField label={T2('Új tulajdonos', 'New owner')} value={newOwner} onChangeText={setNewOwner} placeholder={T2('Felhasználó vagy szervezet', 'User or organization')} autoCapitalize="none" editable={!off} />
+        )}
+        {!!token && (
+          <Btn
+            style={[sharedStyles.setRow, { justifyContent: 'center', opacity: newOwner.trim() && !off ? 1 : 0.4 }]}
+            onPress={doTransfer}
+            activeOpacity={0.6}
+            disabled={!newOwner.trim() || off}
+          >
+            <Ionicons name="swap-horizontal-outline" size={18} color={C.red} />
+            <Text style={{ color: C.red, fontSize: 15, fontWeight: '700' }}>{T2('Repó átruházása', 'Transfer repo')}</Text>
+          </Btn>
+        )}
         <SetField label={T2('Megerősítés', 'Confirm')} value={confirm} onChangeText={setConfirm} placeholder={curRef.current} autoCapitalize="none" editable={!off} />
         <Btn
           style={[sharedStyles.setRow, { justifyContent: 'center', opacity: confirm.trim() === curRef.current && !off ? 1 : 0.4 }]}
@@ -335,6 +512,14 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
         </Btn>
       </SetGroup>
     </SetShell>
+    {sub === 'collab' && <CollaboratorsScreen repo={subRepo} token={token} onClose={closeSub} />}
+    {sub === 'hooks' && <WebhooksScreen repo={subRepo} token={token} onClose={closeSub} />}
+    {sub === 'keys' && <KeysScreen repo={subRepo} token={token} onClose={closeSub} />}
+    {sub === 'vars' && <VariablesScreen repo={subRepo} token={token} onClose={closeSub} />}
+    {sub === 'labels' && <LabelsScreen repo={subRepo} token={token} onClose={closeSub} />}
+    {sub === 'protect' && <ProtectionScreen repo={subRepo} token={token} branches={branches} defaultBranch={defBranch} onClose={closeSub} />}
+    {sub === 'pages' && <PagesScreen repo={subRepo} token={token} branches={branches} defaultBranch={defBranch} onClose={closeSub} />}
+    </>
   );
 }
 

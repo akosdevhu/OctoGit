@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { NotifCard } from '../components/NotifCard';
 import { PullScroll } from '../components/PullScroll';
+import { StickyBar } from '../components/StickyBar';
 import { Chips } from '../components/ui/Chips';
 import { EmptyText } from '../components/ui/EmptyText';
 import { sharedStyles } from '../styles/shared';
@@ -13,6 +14,7 @@ export function NotificationsScreen({ notifs, onOpenNotif, onToggleDone, doneSet
   const hdrInset = React.useContext(HeaderInsetContext);
   const [filter, setFilter] = useState('all');
   const [swiping, setSwiping] = useState(false);
+  const [barH, setBarH] = useState(52);
 
   const isDone = (n) => doneSet.has(String(n.id));
   const active = notifs.filter((n) => !isDone(n));
@@ -52,7 +54,6 @@ export function NotificationsScreen({ notifs, onOpenNotif, onToggleDone, doneSet
 
   // A FlatList csak akkor rendereli újra a sorokat, ha az adat vagy az extraData változik.
   const extra = useMemo(() => ({ doneSet, importantSet, filter }), [doneSet, importantSet, filter]);
-  const header = <Chips options={options} value={filter} onChange={setFilter} />;
 
   return (
     <View style={sharedStyles.flex}>
@@ -61,7 +62,6 @@ export function NotificationsScreen({ notifs, onOpenNotif, onToggleDone, doneSet
         extraData={extra}
         renderItem={renderItem}
         keyExtractor={keyOf}
-        ListHeaderComponent={header}
         ListEmptyComponent={
           <View style={sharedStyles.listPad}>
             <EmptyText>Nincs itt semmi.</EmptyText>
@@ -72,10 +72,13 @@ export function NotificationsScreen({ notifs, onOpenNotif, onToggleDone, doneSet
         windowSize={9}
         scrollEnabled={!swiping}
         contentContainerStyle={{ paddingBottom: 120 + BOTTOM_EXTRA }}
-        topInset={hdrInset}
+        topInset={hdrInset + barH}
         refreshing={refreshing}
         onRefresh={onRefresh}
       />
+      <StickyBar top={hdrInset} onHeight={setBarH}>
+        <Chips options={options} value={filter} onChange={setFilter} />
+      </StickyBar>
     </View>
   );
 }

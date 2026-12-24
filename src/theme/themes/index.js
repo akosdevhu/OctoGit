@@ -4,11 +4,11 @@ import { material3 } from './material3';
 import { liquidglass } from './liquidglass';
 import { M3_DARK, m3FromScheme } from './palettes';
 
-export const THEMES = [original, minimal, material3];
+export const THEMES = [original, minimal, material3, liquidglass];
 export const DEFAULT_THEME_ID = 'original';
 
 // Még nem elérhető kitek: csak megjelennek a Beállításokban, kiválasztani nem lehet őket.
-export const COMING_SOON = [liquidglass];
+export const COMING_SOON = [];
 
 const DEPTH_KEYS = ['depthBtn', 'depthSwitch', 'depthSeg', 'depthNav', 'depthSheet', 'depthCard', 'depthHead'];
 

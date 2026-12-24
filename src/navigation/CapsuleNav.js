@@ -2,12 +2,13 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { View, Text, Platform, Pressable, Animated, PanResponder } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { GlassSheen } from '../components/glass/GlassSheen';
+import { LiquidShine } from '../components/glass/LiquidShine';
 import { CUR_LANG, tr } from '../i18n/index';
-import { PaperLib } from '../lib/optional';
+import { GlassLib, PaperLib } from '../lib/optional';
 import { C } from '../theme/colors';
 import { BOTTOM_EXTRA } from '../theme/insets';
 import { FLUID_ON } from '../theme/motion';
-import { isM3, themedStyles, useDepth } from '../theme/theme';
+import { isM3, partKit, themedStyles, useDepth } from '../theme/theme';
 
 const NAV_H = 46;
 
@@ -25,6 +26,29 @@ export const TABS = [
 ];
 
 const lwOf = (t) => (CUR_LANG === 'en' ? t.lwEn : t.lw);
+
+// A sáv függőleges helye fix marad, a billentyűzettől függetlenül (a sáv végig látható, a billentyűzet csak eltakarja):
+//  - az első méréskor kiszámolt `top` értékhez kötjük (nem az alsó margóhoz), így az ablak átméretezése nem mozgatja;
+//  - az alsó margó értékét (ami a rendszersáv magasságából jön, és billentyűzetnél változhat) az első értéken rögzítjük;
+//  - újramérni csak a szélesség változásakor kell (forgatás, összecsukás), a magasság változása billentyűzettől is jöhet.
+function useFixedBottom(bottom, width) {
+  const [top, setTop] = useState(null);
+  const lock = useRef({ w: width, b: bottom });
+  if (lock.current.w !== width) lock.current = { w: width, b: bottom };
+  useEffect(() => {
+    setTop(null);
+  }, [width]);
+  const onLayout = (e) => {
+    if (top !== null) return;
+    const { y, height } = e.nativeEvent.layout;
+    if (height > 0) setTop(Math.round(y));
+  };
+  return {
+    onLayout,
+    style: top === null ? { bottom: lock.current.b } : { top, bottom: undefined },
+    touch: 'box-none',
+  };
+}
 
 function NavItem({ tab, index, position, unread, onPress }) {
   const p = position.interpolate({
@@ -73,7 +97,7 @@ const navFull = () => TABS.map((t) => NAV_PAD + NAV_ICON + 8 + lwOf(t) + 14);
 
 const NAV_LEFT = TABS.map((_, i) => NAV_PADDING + i * (NAV_W + NAV_GAP));
 
-export function makePillEngine(pillL, pillW, squash, p0, geoFn) {
+export function makePillEngine(pillL, pillW, squash, p0, geoFn, hooks) {
   const navGeo = { left: NAV_LEFT, full: navFull() };
   const geo = geoFn || (() => navGeo);
   const edgesAt = (pos) => {
@@ -105,8 +129,8 @@ export function makePillEngine(pillL, pillW, squash, p0, geoFn) {
     const dp = st.tp - st.prev;
     st.prev = st.tp;
     if (Math.abs(dp) > 0.0004) st.dir = dp > 0 ? 1 : -1;
-    const kF = 380, cF = 26;
-    const kS = 150, cS = 10;
+    // Alapértékek: klasszikus sáv. A hooks.spring ettől eltérő (lágyabb) rugózást adhat.
+    const { kF = 380, cF = 26, kS = 150, cS = 10 } = (hooks && hooks.spring) || {};
     const kl = st.dir > 0 ? kS : kF, cl = st.dir > 0 ? cS : cF;
     const kr = st.dir > 0 ? kF : kS, cr = st.dir > 0 ? cF : cS;
     const sub = 3;
@@ -128,6 +152,7 @@ export function makePillEngine(pillL, pillW, squash, p0, geoFn) {
       pillL.setValue(t.l);
       pillW.setValue(t.w);
       squash.setValue(0);
+      if (hooks) hooks.rest(t.l);
       return;
     }
     pillL.setValue(st.lx);
@@ -137,6 +162,7 @@ export function makePillEngine(pillL, pillW, squash, p0, geoFn) {
   };
   const kick = () => {
     if (!st.raf) {
+      if (hooks && Math.abs(edgesAt(st.tp).l - st.lx) > 0.5) hooks.move();
       st.last = Date.now();
       st.raf = requestAnimationFrame(step);
     }
@@ -190,6 +216,7 @@ const NAV_GROW = 4;const NAV_DEPTH = {
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 function ClassicNav({ position, onSelect, unread, getPos, onScrubEnd, pager, width }) {
+  const fixed = useFixedBottom(BOTTOM_EXTRA > 0 ? BOTTOM_EXTRA + 14 : Platform.OS === 'ios' ? 30 : 22, width);
   const depthOn = useDepth('nav');
   const h = useRef({});
   const pillL = useRef(new Animated.Value(0)).current;
@@ -271,7 +298,7 @@ function ClassicNav({ position, onSelect, unread, getPos, onScrubEnd, pager, wid
   }, [dragging, pager, dragPos]);
 
   return (
-    <View style={[styles.navWrap, BOTTOM_EXTRA > 0 && { bottom: BOTTOM_EXTRA + 14 }]} pointerEvents="box-none">
+    <View style={[styles.navWrap, fixed.style]} onLayout={fixed.onLayout} pointerEvents={fixed.touch}>
       <View
         style={[styles.capsule, depthOn && NAV_DEPTH]}
         {...pan.panHandlers}
@@ -318,6 +345,7 @@ function ClassicNav({ position, onSelect, unread, getPos, onScrubEnd, pager, wid
 // Material 3 kitnél: Paper navigációs sáv (teljes szélességű, tonális felület, kapszula jelölő
 // az aktív ikon mögött, M3 mozgás). A lapozó pozícióját követi, így húzásra is vált.
 function PaperNav({ onSelect, unread, getPos, pager, width }) {
+  const fixed = useFixedBottom((BOTTOM_EXTRA > 0 ? BOTTOM_EXTRA : 0) + (Platform.OS === 'ios' ? 30 : 24), width);
   const Bar = PaperLib.BottomNavigation.Bar;
   const [index, setIndex] = useState(() => clamp(Math.round(getPos ? getPos() : 0), 0, TABS.length - 1));
   useEffect(() => {
@@ -349,8 +377,9 @@ function PaperNav({ onSelect, unread, getPos, pager, width }) {
   // Lebegő sáv: oldalt és alul hézag, lekerekített, tonális, árnyékolt felület (nem tapad a képernyő aljához).
   return (
     <View
-      pointerEvents="box-none"
-      style={[styles.floatWrap, { bottom: (BOTTOM_EXTRA > 0 ? BOTTOM_EXTRA : 0) + (Platform.OS === 'ios' ? 30 : 24) }]}
+      pointerEvents={fixed.touch}
+      onLayout={fixed.onLayout}
+      style={[styles.floatWrap, fixed.style]}
     >
       <View style={[styles.floatShadow, { borderRadius: barR }]}>
         <View style={[styles.floatClip, { borderRadius: barR }]}>
@@ -371,11 +400,227 @@ function PaperNav({ onSelect, unread, getPos, pager, width }) {
   );
 }
 
+// Liquid Glass sáv: a modul üvegnézete a háttér, a jelölő és a gombok sima React Native elemek rajta.
+// A valódi fénytöréshez Android 13+ kell, alatta a klasszikus sáv marad.
+const GLASS_OK = Platform.OS === 'android' && Platform.Version >= 33 && !!(GlassLib && GlassLib.AndroidGlassView);
+
+function GlassNav({ onSelect, unread, getPos, onScrubEnd, pager, width }) {
+  const fixed = useFixedBottom((BOTTOM_EXTRA > 0 ? BOTTOM_EXTRA : 0) + 24, width);
+  const Glass = GlassLib.AndroidGlassView;
+  const [index, setIndex] = useState(() => clamp(Math.round(getPos ? getPos() : 0), 0, TABS.length - 1));
+  useEffect(() => {
+    setIndex(clamp(Math.round(pager.get()), 0, TABS.length - 1));
+    return pager.subscribe((i) => setIndex(clamp(Math.round(i), 0, TABS.length - 1)));
+  }, [pager]);
+  const tabW = Math.max(0, (width - 32 - 8) / TABS.length);
+  // Koppintásnál a két szél natív rugón jár (UI szál): a lapváltás renderelése alatt sem akad.
+  // edgeL / edgeR: a bal és jobb szél helye px-ben (nyugalomban mindkettő index * tabW).
+  const start = (getPos ? getPos() : 0) * tabW;
+  const edgeL = useRef(new Animated.Value(start)).current;
+  const edgeR = useRef(new Animated.Value(start)).current;
+  const grow = useRef(new Animated.Value(0)).current; // 0 = nyugalom, 1 = lenyomva
+  const target = useRef(null);
+  const dragging = useRef(false);
+  const h = useRef({});
+  const hold = (on) => Animated.timing(grow, { toValue: on ? 1 : 0, duration: 140, useNativeDriver: true }).start();
+  const spring = (v, toValue, stiffness, damping) =>
+    Animated.spring(v, { toValue, stiffness, damping, mass: 1, restDisplacementThreshold: 0.25, restSpeedThreshold: 3, useNativeDriver: true }).start();
+  const jump = (i) => {
+    target.current = i;
+    edgeL.setValue(i * tabW);
+    edgeR.setValue(i * tabW);
+  };
+  const go = (i) => {
+    if (target.current === i) return; // ugyanarra a célra nem indítjuk újra (megtörné a lendületet)
+    if (!FLUID_ON) return jump(i);
+    const right = i >= (target.current ?? getPos());
+    target.current = i;
+    // Az elöl haladó szél feszesebb (380), a hátsó lazább (150): ugyanaz, mint a rugómotorban.
+    spring(edgeL, i * tabW, right ? 150 : 380, right ? 15 : 29);
+    spring(edgeR, i * tabW, right ? 380 : 150, right ? 29 : 15);
+  };
+  // Húzás közben a meglévő rugómotor hajtja ugyanezt a két értéket (ilyenkor nem rajzolódik lap).
+  const pillL = useRef(new Animated.Value(0)).current;
+  const pillW = useRef(new Animated.Value(0)).current;
+  const squash = useRef(new Animated.Value(0)).current;
+  const geo = useRef({ left: [], full: [] });
+  geo.current = { left: TABS.map((_, i) => i * tabW), full: TABS.map(() => tabW) };
+  const engine = useRef(null);
+  if (!engine.current) {
+    engine.current = makePillEngine(pillL, pillW, squash, 0, () => geo.current, {
+      spring: { kF: 380, cF: 29, kS: 150, cS: 15 },
+      move: () => {},
+      rest: () => {},
+    });
+  }
+  h.current = { tabW, getPos, onScrubEnd, go, hold };
+  useEffect(() => {
+    let l = 0;
+    const a = pillL.addListener(({ value }) => (l = value));
+    const b = pillW.addListener(({ value }) => {
+      if (!dragging.current) return;
+      edgeL.setValue(l);
+      edgeR.setValue(l + value - h.current.tabW);
+    });
+    return () => {
+      pillL.removeListener(a);
+      pillW.removeListener(b);
+      engine.current.stop();
+    };
+  }, []);
+  useEffect(() => jump(clamp(Math.round(pager.get()), 0, TABS.length - 1)), [tabW]);
+  useEffect(
+    () =>
+      pager.subscribe((i) => {
+        if (!dragging.current) h.current.go(clamp(Math.round(i), 0, TABS.length - 1));
+      }),
+    [pager]
+  );
+  const pan = useRef(null);
+  if (!pan.current) {
+    let from = 0;
+    let dx0 = 0;
+    const at = (g) => clamp(from + (g.dx - dx0) / (h.current.tabW || 1), 0, TABS.length - 1);
+    const end = (g) => {
+      const tab = Math.round(at(g));
+      engine.current.stop();
+      dragging.current = false;
+      target.current = null;
+      h.current.hold(false);
+      h.current.go(tab);
+      setIndex(tab);
+      h.current.onScrubEnd(tab);
+    };
+    const wants = (_, g) => Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy);
+    pan.current = PanResponder.create({
+      onMoveShouldSetPanResponder: wants,
+      onMoveShouldSetPanResponderCapture: wants,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (_, g) => {
+        from = h.current.getPos();
+        dx0 = g.dx;
+        engine.current.jump(from);
+        dragging.current = true;
+        h.current.hold(true);
+      },
+      onPanResponderMove: (_, g) => {
+        const p = at(g);
+        engine.current.setTarget(p);
+        setIndex(Math.round(p));
+      },
+      onPanResponderRelease: (_, g) => end(g),
+      onPanResponderTerminate: (_, g) => end(g),
+    });
+  }
+  // A jelölő alakja két egymásba vágott kapszula metszete: csak eltolás és arányos méretezés kell,
+  // ezért natívan fut, és a lekerekített végek nem torzulnak.
+  const H = 74; // lenyomott magasság
+  const M = Math.max(1, tabW * 6);
+  const v = useMemo(() => {
+    const d = Animated.subtract(edgeR, edgeL);
+    const sq = d.interpolate({ inputRange: [-18.75, 31.25], outputRange: [-3, 5], extrapolate: 'clamp' });
+    const g18 = Animated.multiply(grow, 18);
+    const vw = Animated.add(d.interpolate({ inputRange: [34 - tabW, 500], outputRange: [34, 500 + tabW], extrapolateLeft: 'clamp' }), g18);
+    const height = Animated.subtract(Animated.add(g18, 56), sq);
+    const scale = Animated.divide(height, H);
+    const inv = Animated.divide(H, height);
+    const w = Animated.multiply(vw, inv); // szélesség a méretezés előtt
+    const cx = Animated.add(Animated.multiply(Animated.add(edgeL, edgeR), 0.5), tabW / 2);
+    const tx = Animated.add(
+      Animated.subtract(cx, Animated.multiply(vw, 0.5)),
+      Animated.add(Animated.multiply(scale, M / 2), -M / 2)
+    );
+    return {
+      a: [{ translateX: tx }, { scale }],
+      b: [{ translateX: Animated.add(w, -M) }],
+      c: [{ translateX: Animated.subtract(M, w) }],
+      d: [{ scale: inv }],
+      e: [{ translateX: Animated.multiply(tx, -1) }],
+    };
+  }, [tabW]);
+  const box = { position: 'absolute', left: 0, top: 0, width: M, height: H };
+  const shape = [box, { borderRadius: H / 2, overflow: 'hidden' }];
+  const content = (t, icon, color) => (
+    <>
+      <View>
+        <Ionicons name={icon} size={22} color={color} />
+        {t.key === 'inbox' && unread > 0 && (
+          <View style={styles.navBadge}>
+            <Text style={styles.navBadgeText}>{unread > 99 ? '99+' : unread}</Text>
+          </View>
+        )}
+      </View>
+      <Text style={[styles.glassLabel, { color }]} numberOfLines={1}>{tr(t.label)}</Text>
+    </>
+  );
+  return (
+    <View style={[styles.floatWrap, fixed.style]} onLayout={fixed.onLayout} pointerEvents={fixed.touch}>
+      {/* Külön nézetben, különben a natív üveg a fényperem fölé rajzolódik. */}
+      <View pointerEvents="none" collapsable={false} style={styles.glassBg}>
+        <Glass backdropSource="screen" theme="dark" cornerRadius={32} style={styles.glassBg} />
+      </View>
+      <LiquidShine r={32} />
+      {/* A gombok nem az üveg gyerekei, hanem fölötte lévő testvérréteg (magasabb elevation). */}
+      {/* A jelölő sima áttetsző rétege. */}
+      <Animated.View pointerEvents="none" style={[shape, styles.glassPill, { transform: v.a }]}>
+        <Animated.View style={[shape, styles.glassMoving, { transform: v.b }]}>
+          <Animated.View style={[box, styles.glassRim, { left: -1, top: -1, transform: v.c }]} />
+        </Animated.View>
+      </Animated.View>
+      <View style={styles.glassBar} collapsable={false} {...pan.current.panHandlers}
+        onTouchStart={() => hold(true)}
+        onTouchEnd={() => hold(false)}
+        onTouchCancel={() => hold(false)}
+      >
+        {TABS.map((t, i) => (
+          <Pressable
+            key={t.key}
+            style={styles.glassItem}
+            onPress={() => {
+              go(i); // a jelölő azonnal indul
+              requestAnimationFrame(() => onSelect(i));
+            }}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: i === index }}
+          >
+            {content(t, t.icon, C.muted)}
+          </Pressable>
+        ))}
+      </View>
+      {/* Fehér másolat a jelölő alakjára vágva: az ikonnak csak az a része fehér, amit a jelölő már elért. */}
+      <Animated.View pointerEvents="none" style={[shape, styles.glassTop, { transform: v.a }]}>
+        <Animated.View style={[shape, { transform: v.b }]}>
+          <Animated.View style={[box, { transform: v.c }]}>
+            <Animated.View style={[box, { transform: v.d }]}>
+              <Animated.View style={{ position: 'absolute', left: 0, top: 9, width: tabW * TABS.length, height: 56, flexDirection: 'row', transform: v.e }}>
+                {TABS.map((t) => (
+                  <View key={t.key} style={styles.glassItem}>
+                    {content(t, t.iconActive, C.text)}
+                  </View>
+                ))}
+              </Animated.View>
+            </Animated.View>
+          </Animated.View>
+        </Animated.View>
+      </Animated.View>
+    </View>
+  );
+}
+
 export function CapsuleNav(props) {
+  if (GLASS_OK && partKit('nav') === 'liquidglass') return <GlassNav {...props} />;
   return isM3('nav') && PaperLib && PaperLib.BottomNavigation && PaperLib.BottomNavigation.Bar ? <PaperNav {...props} /> : <ClassicNav {...props} />;
 }
 
 const styles = themedStyles(() => ({
+  glassBg: { position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 },
+  glassBar: { flexDirection: 'row', height: 64, padding: 4, zIndex: 1, elevation: 12 },
+  glassPill: { left: 4, top: -5, zIndex: 1, elevation: 8 },
+  glassRim: { borderRadius: 37, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', borderTopColor: 'rgba(255,255,255,0.14)' },
+  glassMoving: { borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.09)' },
+  glassItem: { flex: 1, height: 56, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  glassTop: { left: 4, top: -5, zIndex: 2, elevation: 13 },
+  glassLabel: { color: C.text, fontSize: 11, fontWeight: '600' },
   floatWrap: { position: 'absolute', left: 16, right: 16 },
   floatShadow: {
     borderRadius: 28,

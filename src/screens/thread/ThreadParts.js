@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, Platform, Modal, Animated, KeyboardAvoidingView } from 'react-native';
+import { View, Text, ScrollView, Platform, Animated, KeyboardAvoidingView } from 'react-native';
+import { AppModal as Modal } from '../../components/glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { useSheetDrag } from '../../components/SheetGrab';
 import { Btn } from '../../components/ui/Btn';
@@ -16,6 +17,10 @@ import { ic } from '../../theme/icons';
 import { agoStr } from '../../utils/format';
 import { themedStyles } from '../../theme/theme';
 import { NetImage } from '../../components/ui/NetImage';
+import { useGo } from '../../navigation/ghNav';
+import { Wallpaper } from '../../components/Wallpaper';
+import { GlassCard } from '../../components/glass/GlassCard';
+import { BounceScroll } from '../../components/glass/BounceScroll';
 
 export function UserDot({ user, size }) {
   const s = size || 28;
@@ -50,6 +55,7 @@ export function FormShell({ overline, title, onClose, children, headerRight }) {
     <Modal animationType="slide" transparent onRequestClose={onClose} statusBarTranslucent>
       <Animated.View style={{ flex: 1, transform: [{ translateY: drag.y }] }}>
       <View style={sharedStyles.repoWrap}>
+        <Wallpaper />
         <View style={sharedStyles.repoHead} {...drag.pan.panHandlers}>
           <Btn style={sharedStyles.roundBtn} onPress={onClose}>
             <Ionicons name="close" size={21} color={ic('close')} />
@@ -61,9 +67,9 @@ export function FormShell({ overline, title, onClose, children, headerRight }) {
           {headerRight}
         </View>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <ScrollView contentContainerStyle={sharedStyles.repoBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <BounceScroll contentContainerStyle={sharedStyles.repoBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {children}
-          </ScrollView>
+          </BounceScroll>
         </KeyboardAvoidingView>
       </View>
       </Animated.View>
@@ -136,13 +142,17 @@ function Reactions({ base, reactions, token, canReact }) {
 export function CommentCard({ c, issueAuthor, ctx, token, reactBase, onMenu, headline, tint, onLayout }) {
   const assoc = ASSOC[c.assoc];
   const isAuthor = !!(issueAuthor && c.user && c.user.login === issueAuthor);
+  const go = useGo();
+  const openUser = go.user(c.user && c.user.login);
   return (
-    <View style={[styles.thCard, tint && { borderColor: tint }]} onLayout={onLayout}>
+    <GlassCard as={View} style={[styles.thCard, tint && { borderColor: tint }]} onLayout={onLayout}>
       <View style={styles.thCardHead}>
-        <UserDot user={c.user} size={28} />
+        <Btn onPress={openUser}>
+          <UserDot user={c.user} size={28} />
+        </Btn>
         <View style={{ flex: 1, marginLeft: 10 }}>
           <Text style={styles.thLogin} numberOfLines={1}>
-            {(c.user && c.user.login) || 'ghost'}
+            <Text onPress={openUser}>{(c.user && c.user.login) || 'ghost'}</Text>
             {!!headline && <Text style={styles.thHeadline}> {headline}</Text>}
           </Text>
           <Text style={styles.thMeta} numberOfLines={1}>
@@ -189,7 +199,7 @@ export function CommentCard({ c, issueAuthor, ctx, token, reactBase, onMenu, hea
         {c.body && c.body.trim() ? <TMd text={c.body} ctx={ctx} /> : <Text style={styles.thEmpty}>{tr('Nincs leírás megadva.')}</Text>}
       </View>
       {!!reactBase && <Reactions base={reactBase} reactions={c.reactions} token={token} canReact={!!token} />}
-    </View>
+    </GlassCard>
   );
 }
 

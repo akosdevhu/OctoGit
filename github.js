@@ -1,6 +1,8 @@
 // github.js – GitHub API hívások és az adatok átalakítása az app formátumára.
 // A tokent az auth.js adja (getStoredToken / signInWithBrowser).
 
+import { cacheEpoch, cacheGet, cacheSet, clearHttpCache, dedupe } from './src/services/httpCache';
+
 const API = 'https://api.github.com';
 
 // Akkor dobjuk, ha a token érvénytelen vagy visszavonták → újra be kell lépni
@@ -14,48 +16,49 @@ export class ApiError extends Error {
   }
 }
 
-// Feltételes lekérés (ETag): ha az adat nem változott, a GitHub üres 304-es választ ad.
-// Ez nem számít bele a rate limitbe, és szinte semmi adatot nem visz át (kevesebb rádió-, JSON- és CPU-használat).
-// A gyorsítótár csak memóriában él, a tokenhez kötött, így kijelentkezés/fiókváltás után nem szivárog át.
-const etagCache = new Map();
-const ETAG_MAX = 40;
-
-async function gh(token, path, options = {}) {
-  const method = String(options.method || 'GET').toUpperCase();
-  const cacheable = method === 'GET';
-  const hit = cacheable ? etagCache.get(path) : null;
-  const valid = hit && hit.token === token ? hit : null;
+// Feltételes lekérés (ETag) és kérés-összevonás: lásd src/services/httpCache.js.
+// Ha az adat nem változott, a GitHub üres 304-es választ ad (nem számít a rate limitbe, szinte nulla adatforgalom).
+// Egyszerre ugyanarra az útvonalra induló GET-ek egyetlen hálózati kérésen osztoznak.
+async function send(token, path, options, cacheable) {
+  const hit = cacheable ? cacheGet(path) : null;
+  const ep = cacheEpoch();
   const res = await fetch(API + path, {
     ...options,
     headers: {
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${token}`,
       'X-GitHub-Api-Version': '2022-11-28',
-      ...(valid ? { 'If-None-Match': valid.etag } : {}),
+      ...(hit ? { 'If-None-Match': hit.etag } : {}),
       ...(options.headers || {}),
     },
   });
-  if (res.status === 304 && valid) return valid.data;
+  if (res.status === 304 && hit) return hit.text;
   if (res.status === 401) {
-    etagCache.clear();
+    clearHttpCache();
     throw new AuthError('unauthorized');
   }
   if (!res.ok) throw new ApiError(res.status);
   const text = await res.text();
+  if (cacheable && text) {
+    const etag = res.headers && res.headers.get ? res.headers.get('etag') : null;
+    if (etag) cacheSet(path, etag, text, ep);
+  }
+  return text;
+}
+
+function parse(text) {
   if (!text) return null;
-  let data = null;
   try {
-    data = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
     return null;
   }
-  const etag = cacheable && res.headers && res.headers.get ? res.headers.get('etag') : null;
-  if (etag && data !== null) {
-    etagCache.delete(path);
-    etagCache.set(path, { token, etag, data });
-    if (etagCache.size > ETAG_MAX) etagCache.delete(etagCache.keys().next().value);
-  }
-  return data;
+}
+
+async function gh(token, path, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase();
+  if (method !== 'GET') return parse(await send(token, path, options, false));
+  return parse(await dedupe(path, () => send(token, path, options, true)));
 }
 
 // ---------- Segédek ----------

@@ -18,6 +18,7 @@ import { T2 } from '../i18n/index';
 import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';const PULL_TRIGGER = 46;
 import { themedStyles } from '../theme/theme';
+import { BounceScroll } from './glass/BounceScroll';
 
 const PULL_TRIGGER_IOS = 70;
 
@@ -99,7 +100,7 @@ function PullIndicator({ pull, out, spin, top = 0 }) {
   );
 }
 
-export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onRefresh, onScroll, children, style, pullDisabled, chipInset = 14, topInset = 0, ...rest }, ref) {
+export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onRefresh, onScroll, children, style, pullDisabled, chipInset = 14, topInset = 0, chipLift = 0, scrollAnim, ...rest }, ref) {
   const ios = Platform.OS === 'ios';
   const pull = useRef(new Animated.Value(0)).current;
   const out = useRef(new Animated.Value(0)).current;
@@ -246,33 +247,44 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
     }
   };
 
+  // scrollAnim: a görgetés helye natív meghajtással kerül ebbe az értékbe (a ráépülő animáció képkockára követi az ujjat).
+  const scrollRef = useRef(handleScroll);
+  scrollRef.current = handleScroll;
+  const animEvent = React.useMemo(
+    () => scrollAnim && Animated.event([{ nativeEvent: { contentOffset: { y: scrollAnim } } }], { useNativeDriver: true, listener: (e) => scrollRef.current(e) }),
+    [scrollAnim]
+  );
+
   // Ha `data` van megadva, FlatList (virtualizált lista) renderel, különben ScrollView.
-  const Scroller = rest.data ? FlatList : ScrollView;
+  const Scroller = rest.data ? FlatList : scrollAnim ? Animated.ScrollView : ScrollView;
   const ccs = [rest.contentContainerStyle, topInset ? { paddingTop: topInset } : null];
   const sInsets = topInset ? { top: topInset } : undefined;
   if (!onRefresh) {
     return (
-      <Scroller ref={ref} {...rest} contentContainerStyle={ccs} scrollIndicatorInsets={sInsets} onScroll={onScroll}>
+      <BounceScroll as={Scroller} ref={ref} {...rest} contentContainerStyle={ccs} scrollIndicatorInsets={sInsets} onScroll={onScroll}>
         {children}
-      </Scroller>
+      </BounceScroll>
     );
   }
   const sv = (
-    <Scroller
+    <BounceScroll
+      as={Scroller}
       ref={setRefs}
+      // Fent a frissítő-húzás kezeli az ujjat (lentebb); ott a többi témában sem nyúlik a lista.
+      noTopDrag={!ios && !pullDisabled && !spin}
       style={sharedStyles.flex}
       {...rest}
       contentContainerStyle={ccs}
       scrollIndicatorInsets={sInsets}
-      onScroll={handleScroll}
+      onScroll={animEvent || handleScroll}
       // iOS-en a húzás-jelzőhöz 16 ms kell; Androidon csak a "Frissítés" gomb figyeli a görgetést, ott ritkább esemény elég.
-      scrollEventThrottle={rest.scrollEventThrottle || (ios ? 16 : 48)}
+      scrollEventThrottle={rest.scrollEventThrottle || (ios || scrollAnim ? 16 : 48)}
       refreshControl={
         ios ? <RefreshControl refreshing={spin} onRefresh={() => triggerRef.current()} tintColor="transparent" colors={['transparent']} progressBackgroundColor="transparent" /> : undefined
       }
     >
       {children}
-    </Scroller>
+    </BounceScroll>
   );
   return (
     <View style={[sharedStyles.flex, style, { overflow: 'hidden' }]} {...(ios ? {} : pan.panHandlers)}>
@@ -282,7 +294,7 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
         pointerEvents={chipOn ? 'auto' : 'none'}
         style={[
           styles.pullChipWrap,
-          { paddingRight: chipInset, marginTop: topInset },
+          { paddingRight: chipInset, marginTop: topInset - chipLift },
           { opacity: chipA, transform: [{ translateY: chipA.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] }) }] },
         ]}
       >

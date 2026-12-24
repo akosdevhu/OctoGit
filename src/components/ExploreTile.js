@@ -9,10 +9,11 @@ import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { themedStyles } from '../theme/theme';
+import { GlassCard } from './glass/GlassCard';
 
 function ExploreTile({ icon, title, desc, image, contain, onPress }) {
   return (
-    <Btn style={sharedStyles.feedCard} onPress={onPress} activeOpacity={0.85}>
+    <GlassCard as={Btn} style={sharedStyles.feedCard} onPress={onPress} activeOpacity={0.85}>
       <View style={sharedStyles.rowCenter}>
         <View style={{ marginRight: 12 }}>
           <TileImage uri={image} icon={icon} size={52} contain={contain} />
@@ -23,7 +24,7 @@ function ExploreTile({ icon, title, desc, image, contain, onPress }) {
         </View>
         <Ionicons name="chevron-forward" size={16} color={ic('chevron-forward')} />
       </View>
-    </Btn>
+    </GlassCard>
   );
 }
 

@@ -1,9 +1,14 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { StyleSheet, Pressable, Animated, View } from 'react-native';
 import { borderInset, GlassSheen } from '../glass/GlassSheen';
+import { LiquidShine, PANEL_GLASS, GlassSourceContext } from '../glass/LiquidShine';
+import { useGlassStage } from '../glass/GlassLayer';
+import { CARD_LOOK, DIM } from '../glass/GlassCard';
+import { useWallpaper } from '../../storage/wallpaper';
+import { GlassLib } from '../../lib/optional';
 import { C } from '../../theme/colors';
 import { PaperLib } from '../../lib/optional';
-import { alpha, isM3, LookContext, SH, useDepth } from '../../theme/theme';
+import { alpha, isM3, LookContext, partKit, SH, useDepth } from '../../theme/theme';
 import { FLAT_SHADOW, moveTo } from '../../theme/motion';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -82,6 +87,9 @@ const cornerOf = (flat) => {
   return vals.length ? Math.max(...vals) : 0;
 };
 
+// { r, g, b } -> '#rrggbb'
+const hex = (p) => '#' + [p.r, p.g, p.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+
 // Animált stílusérték (pl. Animated.Value a stílusban) a sima Paper-réteg nem bírja, ott marad az animált Pressable.
 const isAnim = (x) => !!x && typeof x === 'object' && (typeof x.__getValue === 'function' || typeof x.interpolate === 'function');
 const hasAnimated = (flat) =>
@@ -91,7 +99,7 @@ const hasAnimated = (flat) =>
     return Array.isArray(v) && v.some((o) => o && typeof o === 'object' && Object.keys(o).some((kk) => isAnim(o[kk])));
   });
 
-export function Btn({ style: styleIn, onPress, onPressIn, onPressOut, onHoverIn, onHoverOut, activeOpacity, children, ...rest }) {
+export function Btn({ style: styleIn, onPress, onPressIn, onPressOut, onHoverIn, onHoverOut, activeOpacity, noGlass, children, ...rest }) {
   const m3 = isM3('btn');
   const calm = !React.useContext(LookContext).press;
   const [pressed, setPressed] = useState(false);
@@ -111,7 +119,29 @@ export function Btn({ style: styleIn, onPress, onPressIn, onPressOut, onHoverIn,
   const full = m3 && typeof flat0.borderRadius === 'number' && flat0.borderRadius === SH.btn;
   const style = full ? [styleIn, { borderRadius: M3_FULL }] : styleIn;
   const flat = full ? { ...flat0, borderRadius: M3_FULL } : flat0;
-  const glass = depthOn && (flat.backgroundColor === C.btn || flat.backgroundColor === C.btnHi);
+  const surface = flat.backgroundColor === C.btn || flat.backgroundColor === C.btnHi;
+  const glass = depthOn && surface && partKit('btn') !== 'liquidglass';
+  // Liquid Glass: minden látható hátterű, lekerekített gomb ugyanazt az üveget kapja, mint a kártyák.
+  const bg = parseColor(flat.backgroundColor);
+  const r = cornerOf(flat);
+  const liquid = !noGlass && partKit('btn') === 'liquidglass' && (surface || (!!bg && bg.a >= 0.5 && r > 0));
+  const hasWallpaper = !!useWallpaper().uri;
+  const stage = useGlassStage();
+  const source = React.useContext(GlassSourceContext);
+  const live = liquid && PANEL_GLASS && hasWallpaper && !!stage;
+  const neutral = surface || flat.backgroundColor === C.card || flat.backgroundColor === C.gray;
+  // A színes gombok (pl. zöld, piros) a saját színükkel színezik az üveget; világos színnél erősebben, hogy a sötét felirat olvasható maradjon.
+  const tint = !live || neutral ? DIM : alpha(hex(bg), layerBase(flat.backgroundColor) === '#000000' ? 0.85 : 0.6);
+  const plainBorder = !flat.borderColor || flat.borderColor === C.gray || String(flat.borderColor).startsWith('rgba(255,255,255');
+  const liquidStyle = liquid && [
+    FLAT_SHADOW,
+    live
+      ? { backgroundColor: 'transparent' }
+      : surface && { backgroundColor: flat.backgroundColor === C.btnHi ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.07)' },
+    // Az egyenletes keret elnyomná a sarkokban csillanó fényperemet.
+    plainBorder && { borderColor: 'transparent', borderTopColor: 'transparent' },
+  ];
+  const Glass = live ? GlassLib.AndroidGlassView : null;
   const stateLayer = m3 && hovered && (
     <View
       pointerEvents="none"
@@ -161,6 +191,7 @@ export function Btn({ style: styleIn, onPress, onPressIn, onPressOut, onHoverIn,
       style={[
         style,
         !depthOn && FLAT_SHADOW,
+        liquidStyle,
         m3 ? null : calm ? pressed && { opacity: activeOpacity || 0.6 } : { transform: [{ scale }] },
         m3 && { overflow: 'hidden' },
       ]}
@@ -199,8 +230,16 @@ export function Btn({ style: styleIn, onPress, onPressIn, onPressOut, onHoverIn,
           : undefined
       }
     >
+      {live && (
+        <View pointerEvents="none" collapsable={false} style={[StyleSheet.absoluteFill, styles.behind]}>
+          <Glass pointerEvents="none" backdropSource={`${source}-wall`} theme="dark" {...CARD_LOOK} tintColor={tint} fallbackColor={tint} cornerRadius={r} style={StyleSheet.absoluteFill} />
+          {/* A kijelölt (világosabb) gomb megkülönböztethető marad. */}
+          {flat.backgroundColor === C.btnHi && <View style={[StyleSheet.absoluteFill, { borderRadius: r, backgroundColor: 'rgba(255,255,255,0.14)' }]} />}
+        </View>
+      )}
       {children}
       {glass && <GlassSheen r={cornerOf(flat)} inset={borderInset(flat)} />}
+      {liquid && <LiquidShine r={cornerOf(flat)} />}
       {m3 && pressed ? (
         <View
           pointerEvents="none"
@@ -212,3 +251,6 @@ export function Btn({ style: styleIn, onPress, onPressIn, onPressOut, onHoverIn,
     </AnimatedPressable>
   );
 }
+
+// Az üveg a felirat mögött marad.
+const styles = StyleSheet.create({ behind: { zIndex: -1 } });

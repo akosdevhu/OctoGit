@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { View, Text, FlatList, Modal, ActivityIndicator } from 'react-native';
+import { View, Text, FlatList, ActivityIndicator } from 'react-native';
+import { AppModal as Modal } from '../components/glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { GhAvatar } from '../components/GhAvatar';
 import { RepoCard } from '../components/RepoCard';
@@ -14,9 +15,15 @@ import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { themedStyles } from '../theme/theme';
 import { errText } from '../utils/errors';
-import { fmtDate } from '../utils/format';
+import { fmt, fmtDate } from '../utils/format';
 import { OwnerScreen } from './OwnerScreen';
 import { RepoScreen } from './RepoScreen';
+import { MetaItem } from '../components/ui/MetaItem';
+import { GhHost, useGo } from '../navigation/ghNav';
+import { openExternal } from '../utils/links';
+import { Wallpaper } from '../components/Wallpaper';
+import { GlassCard } from '../components/glass/GlassCard';
+import { BounceScroll } from '../components/glass/BounceScroll';
 
 const PER = 30;
 
@@ -38,11 +45,12 @@ const toRepo = (r, login) => ({
 });
 
 // A profil statisztikáiból nyíló lista (és a repó csillagozóinak listája).
-//   kind : 'repos' | 'followers' | 'following' | 'stargazers'
-//   user : akinek a profilját nézzük ({ login, followers, following, type }); csillagozóknál nem kell
-//   repo : csak 'stargazers' esetén: { owner, name }
+//   kind : 'repos' | 'followers' | 'following' | 'stargazers' | 'forks' | 'branches'
+//   user : akinek a profilját nézzük ({ login, followers, following, type }); csillagozóknál, forkolóknál és ágaknál nem kell
+//   repo : csak 'stargazers', 'forks' és 'branches' esetén: { owner, name }
+//   defaultBranch : csak 'branches' esetén, az alapértelmezett ág neve (megjelöljük a listában)
 //   own  : a saját profilod-e (csak ekkor látszanak a privát repók)
-export function ProfileListScreen({ kind, user, repo, own, onClose }) {
+export function ProfileListScreen({ kind, user, repo, own, defaultBranch, onClose }) {
   const { token, starredSet, onToggleStar } = React.useContext(GhLinkContext);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -56,8 +64,13 @@ export function ProfileListScreen({ kind, user, repo, own, onClose }) {
 
   const isRepos = kind === 'repos';
   const isStars = kind === 'stargazers';
-  const title =
-    kind === 'repos'
+  const isForks = kind === 'forks';
+  const isBranches = kind === 'branches';
+  const title = isBranches
+    ? T2('Ágak', 'Branches')
+    : isForks
+      ? T2('Forkok', 'Forks')
+      : kind === 'repos'
       ? T2('Repók', 'Repositories')
       : kind === 'followers'
         ? T2('Követők', 'Followers')
@@ -72,7 +85,24 @@ export function ProfileListScreen({ kind, user, repo, own, onClose }) {
     setError('');
     try {
       let list;
-      if (!token && (own || !isRepos)) {
+      if (!token && isBranches) {
+        list = [defaultBranch || 'main', 'dev'].filter((n, i, a) => a.indexOf(n) === i).map((n) => ({ id: n, name: n, isProtected: false }));
+        more.current = false;
+      } else if (!token && isForks) {
+        list = demoPeople(5).map((p) => ({
+          id: p.id,
+          owner: p.login,
+          name: repo.name,
+          desc: '',
+          lang: '–',
+          stars: 0,
+          forks: 0,
+          updated: '',
+          isPrivate: false,
+          url: `https://github.com/${p.login}/${repo.name}`,
+        }));
+        more.current = false;
+      } else if (!token && (own || !isRepos)) {
         list = isRepos
           ? REPOS.filter((r) => r.scope.includes('mine'))
           : demoPeople(isStars ? 5 : kind === 'followers' ? user.followers : user.following);
@@ -80,7 +110,9 @@ export function ProfileListScreen({ kind, user, repo, own, onClose }) {
       } else {
         const who = encodeURIComponent(user ? user.login : '');
         let base;
-        if (isStars) base = `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/stargazers?`;
+        if (isBranches) base = `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/branches?`;
+        else if (isForks) base = `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/forks?sort=newest&`;
+        else if (isStars) base = `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/stargazers?`;
         else if (!isRepos) base = `/users/${who}/${kind}?`;
         // Saját profil: privát repók is. Másnál csak a nyilvánosak (a GitHub ezeken a címeken csak azokat adja).
         else if (own) base = '/user/repos?affiliation=owner&sort=pushed&';
@@ -89,7 +121,9 @@ export function ProfileListScreen({ kind, user, repo, own, onClose }) {
         const data = await ghGet(`${base}per_page=${PER}&page=${page.current + 1}`, token);
         const raw = Array.isArray(data) ? data : [];
         more.current = raw.length === PER;
-        if (!isRepos) list = raw;
+        if (isBranches) list = raw.map((b) => ({ id: b.name, name: b.name, isProtected: !!b.protected }));
+        else if (isForks) list = raw.map((r) => ({ ...toRepo(r), avatar: r.owner && r.owner.avatar_url, ownerType: r.owner && r.owner.type }));
+        else if (!isRepos) list = raw;
         // Biztonság kedvéért másnál a privátokat ki is szűrjük.
         else list = raw.filter((r) => own || !r.private).map((r) => toRepo(r, user.login));
       }
@@ -102,7 +136,7 @@ export function ProfileListScreen({ kind, user, repo, own, onClose }) {
       busy.current = false;
       if (alive.current) setLoading(false);
     }
-  }, [token, kind, isRepos, isStars, user, repo, own]);
+  }, [token, kind, isRepos, isStars, isForks, isBranches, user, repo, own, defaultBranch]);
 
   useEffect(() => {
     alive.current = true;
@@ -113,16 +147,20 @@ export function ProfileListScreen({ kind, user, repo, own, onClose }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const renderItem = ({ item }) =>
-    isRepos ? (
+    isBranches ? (
+      <BranchRow item={item} isDefault={item.name === defaultBranch} repo={repo} />
+    ) : isForks ? (
+      <ForkRow item={item} onOpen={setOpenRepo} />
+    ) : isRepos ? (
       <RepoCard repo={item} onPress={setOpenRepo} />
     ) : (
-      <Btn style={[sharedStyles.card, styles.person]} onPress={() => setOpenUser(item.login)} activeOpacity={0.8}>
+      <GlassCard as={Btn} style={[sharedStyles.card, styles.person]} onPress={() => setOpenUser(item.login)} activeOpacity={0.8}>
         <GhAvatar uri={item.avatar_url} login={item.login} size={42} square={item.type === 'Organization'} />
         <Text style={[sharedStyles.cardTitle, styles.personName]} numberOfLines={1}>
           {item.login}
         </Text>
         <Ionicons name="chevron-forward" size={18} color={C.muted} />
-      </Btn>
+      </GlassCard>
     );
 
   // Hiba esetén itt lehet újrapróbálni.
@@ -139,14 +177,16 @@ export function ProfileListScreen({ kind, user, repo, own, onClose }) {
 
   return (
     <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <GhHost self={isRepos ? user.login : undefined}>
       <View style={sharedStyles.repoWrap}>
+        <Wallpaper />
         <View style={sharedStyles.repoHead}>
           <Btn style={sharedStyles.roundBtn} onPress={onClose}>
             <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
           </Btn>
           <View style={{ flex: 1 }}>
             <Text style={sharedStyles.repoOver} numberOfLines={1}>
-              {isStars ? `${repo.owner}/${repo.name}` : `@${user.login}`}
+              {repo ? <RepoOver repo={repo} /> : <UserOver login={user.login} />}
             </Text>
             <Text style={sharedStyles.repoTitle} numberOfLines={1}>
               {title}
@@ -154,7 +194,7 @@ export function ProfileListScreen({ kind, user, repo, own, onClose }) {
           </View>
         </View>
 
-        <FlatList
+        <BounceScroll as={FlatList}
           data={items}
           keyExtractor={(it) => String(it.id)}
           renderItem={renderItem}
@@ -186,11 +226,91 @@ export function ProfileListScreen({ kind, user, repo, own, onClose }) {
           onClose={() => setOpenUser(null)}
         />
       )}
+      </GhHost>
     </Modal>
   );
 }
 
+// Egy ág: neve, jelzések (alapértelmezett / védett); koppintásra megnyílik GitHubon.
+function BranchRow({ item, isDefault, repo }) {
+  return (
+    <GlassCard as={Btn}
+      style={[sharedStyles.card, styles.person]}
+      onPress={() => openExternal(`https://github.com/${repo.owner}/${repo.name}/tree/${item.name.split('/').map(encodeURIComponent).join('/')}`)}
+      activeOpacity={0.8}
+    >
+      <Ionicons name="git-branch-outline" size={20} color={ic('git-branch-outline')} />
+      <Text style={[sharedStyles.cardTitle, styles.personName]} numberOfLines={1}>
+        {item.name}
+      </Text>
+      {isDefault && <Text style={styles.branchTag}>{T2('alapértelmezett', 'default')}</Text>}
+      {item.isProtected && <Ionicons name="lock-closed-outline" size={16} color={ic('lock-closed-outline')} />}
+      <Ionicons name="chevron-forward" size={18} color={C.muted} />
+    </GlassCard>
+  );
+}
+
+// Egy fork: ki forkolta (profilkép + név -> profil) és az ő repója (-> repó).
+function ForkRow({ item, onOpen }) {
+  const go = useGo();
+  const openUser = go.user(item.owner);
+  return (
+    <GlassCard as={Btn} style={sharedStyles.card} onPress={() => onOpen(item)} activeOpacity={0.8}>
+      <View style={{ flex: 1 }}>
+        <View style={styles.forkUser}>
+          <Btn style={styles.forkWho} onPress={openUser}>
+            <GhAvatar uri={item.avatar} login={item.owner} size={34} square={item.ownerType === 'Organization'} />
+            <Text style={[sharedStyles.cardTitle, styles.forkLogin]} numberOfLines={1}>
+              {item.owner}
+            </Text>
+          </Btn>
+        </View>
+        <View style={styles.forkRepo}>
+          <Ionicons name="git-network-outline" size={15} color={ic('git-network-outline')} />
+          <Text style={styles.forkName} numberOfLines={1}>
+            {item.name}
+          </Text>
+        </View>
+        {!!item.desc && (
+          <Text style={styles.forkDesc} numberOfLines={2}>
+            {item.desc}
+          </Text>
+        )}
+        <View style={sharedStyles.metaRow}>
+          <MetaItem icon="star-outline" text={fmt(item.stars)} />
+          {!!item.updated && <Text style={sharedStyles.metaText}>{tr(item.updated)}</Text>}
+        </View>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={C.muted} />
+    </GlassCard>
+  );
+}
+
+// A fejléc kis felirata is kattintható.
+function RepoOver({ repo }) {
+  const go = useGo();
+  return (
+    <>
+      <Text onPress={go.user(repo.owner)}>{repo.owner}</Text>
+      /
+      <Text onPress={go.repo(repo.owner, repo.name)}>{repo.name}</Text>
+    </>
+  );
+}
+
+function UserOver({ login }) {
+  const go = useGo();
+  return <Text onPress={go.user(login)}>@{login}</Text>;
+}
+
 const styles = themedStyles(() => ({
+  forkUser: { flexDirection: 'row' },
+  forkWho: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
+  forkLogin: { flexShrink: 1 },
+  forkRepo: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
+  forkName: { color: C.blue, fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  forkDesc: { color: C.soft, fontSize: 13, lineHeight: 18, marginTop: 4 },
+  branchTag: { color: C.muted, fontSize: 12, fontWeight: '700' },
   person: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   personName: { flex: 1 },
   retry: { padding: 14, alignItems: 'center' },

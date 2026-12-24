@@ -6,9 +6,12 @@ import { tr } from '../../i18n/index';
 import { C, SH } from '../../theme/colors';
 import { ic } from '../../theme/icons';
 import { PaperLib } from '../../lib/optional';
-import { isM3, themedStyles } from '../../theme/theme';
+import { isM3, partKit, themedStyles } from '../../theme/theme';
+import { LiquidFill, useLiveGlass } from '../glass/LiquidFill';
 
 export function SearchBar({ value, onChange, placeholder, style }) {
+  const liquid = partKit('search') === 'liquidglass';
+  const live = useLiveGlass(liquid);
   if (isM3('search') && PaperLib && PaperLib.Searchbar) {
     const PSearch = PaperLib.Searchbar;
     return (
@@ -24,7 +27,8 @@ export function SearchBar({ value, onChange, placeholder, style }) {
     );
   }
   return (
-    <View style={[styles.search, style]}>
+    <View style={[styles.search, liquid && styles.searchGlass, live && styles.searchLive, style]}>
+      {liquid && <LiquidFill r={SH.field} live={live} />}
       <Ionicons name="search-outline" size={18} color={ic('search-outline')} />
       <TextInput
         style={styles.searchInput}
@@ -60,6 +64,9 @@ const styles = themedStyles(() => {
     paddingHorizontal: M3 ? 16 : 12,
     gap: M3 ? 12 : 8,
   },
+  // Liquid Glass: keret helyett a fényperem rajzolja ki a mezőt.
+  searchGlass: { backgroundColor: 'rgba(255,255,255,0.07)', borderColor: 'transparent' },
+  searchLive: { backgroundColor: 'transparent' },
   searchInput: { flex: 1, color: C.text, fontSize: M3 ? 16 : 14, paddingVertical: M3 ? 15 : 11 },
 };
 });

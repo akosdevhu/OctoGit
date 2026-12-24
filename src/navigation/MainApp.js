@@ -26,11 +26,13 @@ import { usePinnedRepos, useWatchedRepos } from '../hooks/useRepoLists';
 import { tr, useLang } from '../i18n/index';
 import { ExpoUpdates } from '../lib/optional';
 import { CapsuleNav } from './CapsuleNav';
+import { GlassLib } from '../lib/optional';
 import { GhLinkContext } from './ghLinkContext';
 import { GhIncomingLinks } from './ghLinks';
 import { AboutScreen } from '../screens/AboutScreen';
 import { BoardScreen, fetchBoardNewest, loadBoardSeen, saveBoardSeen } from '../screens/BoardScreen';
 import { ExploreScreen } from '../screens/ExploreScreen';
+import { SearchDock } from '../components/SearchDock';
 import { HomeScreen } from '../screens/HomeScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
 import { RepoScreen } from '../screens/RepoScreen';
@@ -42,6 +44,9 @@ import { UpdateScreen } from '../screens/UpdateScreen';
 import { BackupScreen } from '../screens/BackupScreen';
 import { ThreadScreen } from '../screens/thread/ThreadScreen';
 import { MeContext } from '../screens/thread/shared';
+import { onDataChanged } from '../utils/dataEvents';
+import { isWrappedUnlocked, loadWrappedSeen, saveWrappedSeen } from '../storage/wrapped';
+import { armSnapshot, loadSnapshot, saveSnapshot } from '../storage/snapshot';
 import { tokenReallyInvalid, unwatchRepo, watchRepo } from '../services/githubApi';
 import {
   fetchLatestOctogit,
@@ -64,6 +69,11 @@ import { BottomExtraContext, HeaderInsetContext, TOP_INSET } from '../theme/inse
 import { appVersion, OTA_ENABLED } from '../utils/appInfo';
 import { notifSheet } from '../utils/sheets';
 import { LookContext, themedStyles } from '../theme/theme';
+import { GhHost } from './ghNav';
+import { Wallpaper } from '../components/Wallpaper';
+
+// Az üveg ezt a tartalmat töri meg. Modulszinten dől el, így témaváltáskor nem épül újra a fa.
+const ScreenSource = (GlassLib && GlassLib.GlassBackdropSource) || View;
 
 export function MainApp({ token, onLogout }) {
   const { width } = useWindowDimensions();
@@ -85,6 +95,53 @@ export function MainApp({ token, onLogout }) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [wrappedHomeOpen, setWrappedHomeOpen] = useState(false);
+  // Az új OctoWrapped értesítése a főoldalon: megjelenik, ha az idei év már megnyílt (dec. 16.) és még nem néztük meg.
+  const [wrappedSeen, setWrappedSeen] = useState(null);
+  const [clockTick, setClockTick] = useState(0);
+  // Demó módban (nincs token) mindig megjelenik, dátumtól és mentéstől függetlenül; megnyitás után a munkamenetre eltűnik, újratöltéskor visszajön.
+  const [demoWrappedSeen, setDemoWrappedSeen] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    loadWrappedSeen().then((v) => alive && setWrappedSeen((cur) => (cur === null ? v : Math.max(cur, v))));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // Előtérbe lépéskor újraértékeljük (pl. éjfélkor megnyílt, miközben az app a háttérben volt).
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') setClockTick((t) => t + 1);
+    });
+    return () => sub.remove();
+  }, []);
+  const wrappedYear = useMemo(() => {
+    const y = new Date().getFullYear();
+    if (!token) return demoWrappedSeen ? null : y;
+    return wrappedSeen !== null && isWrappedUnlocked(y) && wrappedSeen < y ? y : null;
+  }, [token, demoWrappedSeen, wrappedSeen, clockTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A főoldali értesítés elhúzással törölhető: ugyanúgy az adott évre megnézettnek számít, mintha megnyitottuk volna.
+  const dismissWrapped = () => {
+    if (!token) {
+      setDemoWrappedSeen(true);
+      return;
+    }
+    const y = new Date().getFullYear();
+    setWrappedSeen((cur) => (cur !== null && cur >= y ? cur : y));
+    saveWrappedSeen(y);
+  };
+  // Bárhonnan megnyitjuk (értesítés vagy profilmenü), megnézettnek számít, és az értesítés eltűnik.
+  useEffect(() => {
+    if (!wrappedOpen && !wrappedHomeOpen) return;
+    if (!token) {
+      setDemoWrappedSeen(true); // demóban nem mentünk semmit
+      return;
+    }
+    const y = new Date().getFullYear();
+    if (!isWrappedUnlocked(y)) return;
+    setWrappedSeen((cur) => (cur !== null && cur >= y ? cur : y));
+    saveWrappedSeen(y);
+  }, [wrappedOpen, wrappedHomeOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const [backupOpen, setBackupOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [selected, setSelected] = useState(null);
@@ -176,6 +233,7 @@ export function MainApp({ token, onLogout }) {
   useEffect(() => () => clearTimeout(settleTimer.current), []);
 
   const loadBusy = useRef(false);
+  const loadedFresh = useRef(false);
   const lastNotifSig = useRef('');
   // Csendes (háttér) frissítések között legalább ennyi időnek el kell telnie: a visszatéréskor és az időzítőnél
   // induló kérés így nem duplázódik, és nem ébreszti fel feleslegesen a rádiót.
@@ -184,11 +242,13 @@ export function MainApp({ token, onLogout }) {
     async (silent) => {
       if (!token) return;
       const quiet = silent === true;
-      if (quiet && loadBusy.current) return;
+      // 'data': a saját módosítás utáni háttérfrissítés (teljes adat, de jelző és hibaüzenet nélkül)
+      const bg = silent === 'data';
+      if ((quiet || bg) && loadBusy.current) return;
       if (quiet && Date.now() - lastLoadAt.current < 45000) return;
       lastLoadAt.current = Date.now();
       loadBusy.current = true;
-      if (!quiet) setRefreshing(true);
+      if (!quiet && !bg) setRefreshing(true);
       try {
         const data = quiet ? await loadNotifs(token) : await loadAll(token);
         const sig = JSON.stringify(data.notifs.map((x) => [x.id, x.unread, x.time, x.title]));
@@ -200,28 +260,54 @@ export function MainApp({ token, onLogout }) {
           setUser(data.user);
           setRepos(data.repos);
           setLoadError('');
+          loadedFresh.current = true;
+          saveSnapshot(data);
         }
       } catch (e) {
         if (e instanceof AuthError) {
           if (await tokenReallyInvalid(token)) {
             onLogout();
-          } else if (!quiet) {
+          } else if (!quiet && !bg) {
             setLoadError('Nem sikerült betölteni az adatokat. Húzd lefelé a frissítéshez.');
           }
-        } else if (!quiet) {
+        } else if (!quiet && !bg) {
           setLoadError('Nem sikerült betölteni az adatokat. Húzd lefelé a frissítéshez.');
         }
       } finally {
         loadBusy.current = false;
-        if (!quiet) setRefreshing(false);
+        if (!quiet && !bg) setRefreshing(false);
       }
     },
     [token, onLogout]
   );
 
+  // Induláskor az utoljára mentett adat azonnal megjelenik, a friss betöltés a háttérben cseréli le.
+  // Ha a friss adat már megérkezett, a mentett nem írja felül.
+  useEffect(() => {
+    if (!token) return undefined;
+    armSnapshot();
+    if (loadedFresh.current) return undefined;
+    let alive = true;
+    loadSnapshot().then((s) => {
+      if (!alive || !s || loadedFresh.current) return;
+      setRepos((cur) => (cur.length ? cur : s.repos));
+      setUser((cur) => cur || s.user);
+      setNotifs((cur) => (cur.length ? cur : s.notifs));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+
   useEffect(() => {
     load();
   }, [load]);
+
+  // Ha az app módosított valamit a GitHubon, a repólista és az értesítések többször egymás után frissülnek.
+  useEffect(() => {
+    if (!token) return undefined;
+    return onDataChanged(() => load('data'));
+  }, [token, load]);
 
   useEffect(() => {
     if (!token) return undefined;
@@ -746,6 +832,7 @@ export function MainApp({ token, onLogout }) {
   return (
     <MeContext.Provider value={(user && user.login) || ''}>
     <GhLinkContext.Provider value={ghLinkCtx}>
+    <GhHost>
     <View style={styles.containerMain} onTouchStart={bannerExpanded ? onRootTouch : undefined}>
       <StatusBar barStyle={C.statusBar} backgroundColor={C.bg} />
 
@@ -768,9 +855,12 @@ export function MainApp({ token, onLogout }) {
         notice={loadError}
         onCapsuleTouch={onCapsuleTouch}
       />
+      {opened[1] && <SearchDock kind="repos" pager={pager} position={position} width={width} headerH={headerH} />}
+      {opened[3] && <SearchDock kind="explore" pager={pager} position={position} width={width} headerH={headerH} />}
 
       <HeaderInsetContext.Provider value={headerH}>
-      <View style={sharedStyles.flex}>
+      <ScreenSource name="screen" style={[sharedStyles.flex, { backgroundColor: C.bg }]}>
+        <Wallpaper />
       <Animated.ScrollView
         ref={pagerRef}
         style={sharedStyles.flex}
@@ -789,7 +879,7 @@ export function MainApp({ token, onLogout }) {
           <SleepingTab
             isVisible={isShown(0)}
             delay={600}
-            deps={[allRepos, notifs, doneSet, importantSet, pinnedKeys, refreshing, lang, token, width, look, bottomExtra]}
+            deps={[allRepos, notifs, doneSet, importantSet, pinnedKeys, refreshing, lang, token, width, look, bottomExtra, wrappedYear]}
             render={() => (
               <HomeScreen
                 repos={allRepos}
@@ -806,6 +896,9 @@ export function MainApp({ token, onLogout }) {
                 onRefresh={token ? load : undefined}
                 pinnedKeys={pinnedKeys}
                 onTogglePin={togglePin}
+                wrappedYear={wrappedYear}
+                onOpenWrapped={() => setWrappedHomeOpen(true)}
+                onDismissWrapped={dismissWrapped}
               />
             )}
           />
@@ -874,7 +967,7 @@ export function MainApp({ token, onLogout }) {
           ) : null}
         </View>
       </Animated.ScrollView>
-      </View>
+      </ScreenSource>
       </HeaderInsetContext.Provider>
 
       <CapsuleNav
@@ -949,6 +1042,20 @@ export function MainApp({ token, onLogout }) {
         />
       </ProfileModal>
       <BackupScreen visible={backupOpen} onClose={() => setBackupOpen(false)} />
+      {/* A főoldali értesítésből nyíló OctoWrapped (a profilmenüs példány a ProfileModalban van, az csak ott látszik). */}
+      <OctoWrappedScreen
+        visible={wrappedHomeOpen}
+        token={token}
+        user={user}
+        onOpenRepo={(it) => {
+          setWrappedHomeOpen(false);
+          setTimeout(
+            () => setRepoView({ owner: it.owner, name: it.name, desc: '', lang: '', stars: null, forks: null, isPrivate: false }),
+            350
+          );
+        }}
+        onClose={() => setWrappedHomeOpen(false)}
+      />
       <UpdateScreen
         visible={updateOpen}
         onClose={() => setUpdateOpen(false)}
@@ -970,7 +1077,7 @@ export function MainApp({ token, onLogout }) {
         />
       )}
       {!!repoView && (
-        <RepoScreen repo={repoView} token={token} starredSet={starredSet} onToggleStar={toggleStar} onClose={() => setRepoView(null)} />
+        <RepoScreen repo={repoView} token={token} starredSet={starredSet} onToggleStar={toggleStar} onClose={() => setRepoView(null)} onRepoSaved={onRepoSaved} onRepoDeleted={onRepoDeleted} />
       )}
       {!!repoSettings && (
         <RepoSettingsScreen
@@ -988,6 +1095,7 @@ export function MainApp({ token, onLogout }) {
       />
       <GhIncomingLinks onNotifications={() => goTo(2)} />
     </View>
+    </GhHost>
     </GhLinkContext.Provider>
     </MeContext.Provider>
   );

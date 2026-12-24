@@ -1,8 +1,10 @@
+import { LiquidShine, LiquidPanel, PANEL_GLASS } from './glass/LiquidShine';
+import { GlassPortal } from './glass/GlassLayer';
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, Modal, Alert } from 'react-native';
+import { View, Text, Modal, Alert, Animated, StyleSheet } from 'react-native';
 import { Btn } from './ui/Btn';
 import { C, GLASS, SQ } from '../theme/colors';
-import { isM3, themedStyles } from '../theme/theme';
+import { isM3, themedStyles, partKit } from '../theme/theme';
 
 let ALERT_HOST = null;
 
@@ -41,52 +43,94 @@ export function AppAlertHost() {
       }
     }, 280);
   };
-  const buttons = cfg ? cfg.buttons : [];
+  const liquid = partKit('dialog') === 'liquidglass';
+  const glass = liquid && PANEL_GLASS;
+  // Az üveges alert kilépő áttűnése alatt még az utolsó tartalom látszik.
+  const last = useRef(null);
+  if (cfg) last.current = cfg;
+  const shown = cfg || (glass ? last.current : null);
+  const buttons = shown ? shown.buttons : [];
   const cancelBtn = buttons.find((b) => b.style === 'cancel');
   const m3 = isM3('dialog');
   const row = m3 || buttons.length === 2;
-  return (
-    <Modal visible={!!cfg} transparent animationType="fade" statusBarTranslucent onRequestClose={() => cfg && close(cancelBtn)}>
-      <View style={styles.alertBack}>
-        <View style={styles.alertCard}>
-          {!!cfg && !!cfg.title && <Text style={styles.alertTitle}>{cfg.title}</Text>}
-          {!!cfg && !!cfg.message && <Text style={styles.alertBody}>{cfg.message}</Text>}
-          <View style={[styles.alertBtns, row && { flexDirection: 'row' }, m3 && styles.alertBtnsM3]}>
-            {buttons.map((b, i) => {
-              const cancel = b.style === 'cancel';
-              const destructive = b.style === 'destructive';
-              return (
-                <Btn
-                  key={i}
-                  style={
-                    m3
-                      ? [styles.alertBtnM3]
-                      : [
-                          styles.alertBtn,
-                          row && { flex: 1 },
-                          { backgroundColor: destructive ? '#da3633' : cancel ? C.gray : C.btn },
-                          !cancel && !destructive && GLASS,
-                        ]
-                  }
-                  onPress={() => close(b)}
+  const card = (
+    <View style={styles.alertBack}>
+      <View style={[styles.alertCard, liquid && { backgroundColor: 'rgba(30,30,30,0.9)', borderWidth: 0 }, glass && { backgroundColor: 'transparent' }]}>
+        {glass ? <LiquidPanel r={m3 ? 28 : 22} /> : liquid && <LiquidShine r={22} />}
+        {!!shown && !!shown.title && <Text style={styles.alertTitle}>{shown.title}</Text>}
+        {!!shown && !!shown.message && <Text style={styles.alertBody}>{shown.message}</Text>}
+        <View style={[styles.alertBtns, row && { flexDirection: 'row' }, m3 && styles.alertBtnsM3]}>
+          {buttons.map((b, i) => {
+            const cancel = b.style === 'cancel';
+            const destructive = b.style === 'destructive';
+            return (
+              <Btn
+                key={i}
+                style={
+                  m3
+                    ? [styles.alertBtnM3]
+                    : [
+                        styles.alertBtn,
+                        row && { flex: 1 },
+                        { backgroundColor: destructive ? '#da3633' : cancel ? C.gray : C.btn },
+                        !cancel && !destructive && GLASS,
+                      ]
+                }
+                onPress={() => close(b)}
+              >
+                <Text
+                  style={[
+                    styles.alertBtnText,
+                    m3 && styles.alertBtnTextM3,
+                    m3 && destructive && { color: C.red },
+                    !m3 && destructive && { color: '#fff' },
+                  ]}
                 >
-                  <Text
-                    style={[
-                      styles.alertBtnText,
-                      m3 && styles.alertBtnTextM3,
-                      m3 && destructive && { color: C.red },
-                      !m3 && destructive && { color: '#fff' },
-                    ]}
-                  >
-                    {b.text}
-                  </Text>
-                </Btn>
-              );
-            })}
-          </View>
+                  {b.text}
+                </Text>
+              </Btn>
+            );
+          })}
         </View>
       </View>
+    </View>
+  );
+  const dismiss = () => cfg && close(cancelBtn);
+  if (glass) {
+    return (
+      <GlassFade visible={!!cfg} onBack={dismiss}>
+        {card}
+      </GlassFade>
+    );
+  }
+  return (
+    <Modal visible={!!cfg} transparent animationType="fade" statusBarTranslucent onRequestClose={dismiss}>
+      {card}
     </Modal>
+  );
+}
+
+// Áttűnő réteg a legfelső ablakon (a Modal "fade" animációja helyett).
+function GlassFade({ visible, onBack, children }) {
+  const p = useRef(new Animated.Value(0)).current;
+  const [mounted, setMounted] = useState(visible);
+  useEffect(() => {
+    if (visible) setMounted(true);
+    Animated.timing(p, { toValue: visible ? 1 : 0, duration: 200, useNativeDriver: true }).start(({ finished }) => {
+      if (finished && !visible) setMounted(false);
+    });
+  }, [visible, p]);
+  if (!mounted && !visible) return null;
+  return (
+    <GlassPortal top onBack={onBack}>
+      <Animated.View
+        style={[StyleSheet.absoluteFill, { opacity: p }]}
+        pointerEvents={visible ? 'auto' : 'none'}
+        onStartShouldSetResponder={() => true}
+      >
+        {children}
+      </Animated.View>
+    </GlassPortal>
   );
 }
 

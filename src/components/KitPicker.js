@@ -3,6 +3,7 @@ import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from './AppAlert';
 import { Btn } from './ui/Btn';
+import { GlassCard } from './glass/GlassCard';
 import { T2, useLang } from '../i18n/index';
 import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
@@ -36,7 +37,7 @@ export function KitPicker({ onCustomize }) {
           if (kit.comingSoon) {
             // Nem választható: sima View (nincs onPress), halványított tartalom és jól látható "hamarosan" felirat.
             return (
-              <View key={kit.id} style={[styles.tile, styles.tileSoon]} accessibilityState={{ disabled: true }}>
+              <GlassCard as={View} key={kit.id} style={[styles.tile, styles.tileSoon]} accessibilityState={{ disabled: true }}>
                 <View style={styles.tileTop}>
                   <Ionicons name={kit.icon || 'layers-outline'} size={26} color={C.muted} style={{ opacity: 0.6 }} />
                   <View style={styles.soonBadge}>
@@ -49,12 +50,12 @@ export function KitPicker({ onCustomize }) {
                   <Text style={[styles.cardDesc, { opacity: 0.55 }]}>{T2(kit.desc, kit.descEn)}</Text>
                   <Text style={styles.soonNote}>{T2('Nem elérhető', 'Not available')}</Text>
                 </View>
-              </View>
+              </GlassCard>
             );
           }
           const on = ctx.id === kit.id;
           return (
-            <Btn key={kit.id} style={[styles.tile, on && styles.tileOn]} activeOpacity={0.7} onPress={() => ctx.select(kit.id)}>
+            <GlassCard as={Btn} key={kit.id} style={[styles.tile, on && styles.tileOn]} activeOpacity={0.7} onPress={() => ctx.select(kit.id)}>
               <View style={styles.tileTop}>
                 <Ionicons name={kit.icon || 'layers-outline'} size={26} color={on ? C.accent : C.soft} />
                 <View style={styles.tileRight}>
@@ -75,11 +76,11 @@ export function KitPicker({ onCustomize }) {
                 <Text style={styles.cardName}>{T2(kit.label, kit.labelEn)}</Text>
                 <Text style={styles.cardDesc}>{T2(kit.desc, kit.descEn)}</Text>
               </View>
-            </Btn>
+            </GlassCard>
           );
         })}
       </View>
-      <Btn style={styles.wide} activeOpacity={0.7} onPress={onCustomize}>
+      <GlassCard as={Btn} style={styles.wide} activeOpacity={0.7} onPress={onCustomize}>
         <Ionicons name="construct-outline" size={22} color={C.soft} />
         <View style={{ flex: 1 }}>
           <Text style={styles.cardName}>{customActive ? T2('Saját kit szerkesztése', 'Edit my kit') : T2('Saját kit készítése', 'Create my kit')}</Text>
@@ -90,7 +91,7 @@ export function KitPicker({ onCustomize }) {
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={C.muted} />
-      </Btn>
+      </GlassCard>
       <Text style={styles.footer}>{T2('Kitek közül választhatsz, vagy összeállíthatod a saját kitedet.', 'Pick a kit, or build your own.')}</Text>
     </View>
   );

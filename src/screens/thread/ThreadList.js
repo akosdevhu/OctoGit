@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, Modal, ActivityIndicator } from 'react-native';
+import React, { useMemo, useState, useRef, useEffect, useCallback } from 'react';
+import { View, Text, ActivityIndicator } from 'react-native';
+import { AppModal as Modal } from '../../components/glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from '../../components/ui/Btn';
 import { AText } from '../../i18n/hooks';
@@ -12,6 +13,11 @@ import { ic } from '../../theme/icons';
 import { errText } from '../../utils/errors';
 import { agoStr } from '../../utils/format';
 import { isDemoRepo } from '../../services/demo/demoData';
+import { useGhLinks } from '../../navigation/ghLinks';
+import { makeGo } from '../../navigation/ghNav';
+import { Wallpaper } from '../../components/Wallpaper';
+import { GlassCard } from '../../components/glass/GlassCard';
+import { BounceScroll } from '../../components/glass/BounceScroll';
 
 export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
   const isPr = kind === 'pr';
@@ -22,6 +28,8 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState(null);
+  const nav = useGhLinks();
+  const go = useMemo(() => makeGo(nav.open), [nav.open]);
   const seq = useRef(0);
 
   const load = useCallback(
@@ -52,12 +60,17 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
   return (
     <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={sharedStyles.repoWrap}>
+        <Wallpaper />
         <View style={sharedStyles.repoHead}>
           <Btn style={sharedStyles.roundBtn} onPress={onClose}>
             <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
           </Btn>
           <View style={{ flex: 1 }}>
-            <Text style={sharedStyles.repoOver} numberOfLines={1}>{`${owner}/${name}`}</Text>
+            <Text style={sharedStyles.repoOver} numberOfLines={1}>
+              <Text onPress={go.user(owner)}>{owner}</Text>
+              /
+              <Text onPress={go.repo(owner, name)}>{name}</Text>
+            </Text>
             <Text style={sharedStyles.repoTitle} numberOfLines={1}>{isPr ? 'Pull requests' : 'Issues'}</Text>
           </View>
           {(!!token || (!isPr && isDemoRepo(owner, name))) && (
@@ -66,7 +79,7 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
             </Btn>
           )}
         </View>
-        <ScrollView contentContainerStyle={sharedStyles.repoBody} showsVerticalScrollIndicator={false}>
+        <BounceScroll contentContainerStyle={sharedStyles.repoBody} showsVerticalScrollIndicator={false}>
           <View style={sharedStyles.segRow}>
             <Btn style={[sharedStyles.seg, state === 'open' && sharedStyles.segOn]} onPress={() => setState('open')}>
               <Text style={sharedStyles.segText}>{tr('Nyitott')}</Text>
@@ -88,14 +101,18 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
               ? { icon: 'checkmark-circle-outline', color: C.purple }
               : { icon: 'alert-circle-outline', color: C.green };
             return (
-              <Btn key={it.id} style={sharedStyles.card} onPress={() => setOpen(it.number)}>
+              <GlassCard as={Btn} key={it.id} style={sharedStyles.card} onPress={() => setOpen(it.number)}>
                 <View style={sharedStyles.cardIcon}>
                   <Ionicons name={s.icon} size={18} color={s.color} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <AText style={sharedStyles.cardTitle} numberOfLines={2}>{it.title}</AText>
                   <View style={sharedStyles.metaRow}>
-                    <Text style={sharedStyles.metaText}>{`#${it.number}  ·  ${(it.user && it.user.login) || 'ghost'}  ·  ${tr(agoStr(it.created_at))}`}</Text>
+                    <Text style={sharedStyles.metaText}>
+                      {`#${it.number}  ·  `}
+                      <Text onPress={go.user(it.user && it.user.login)}>{(it.user && it.user.login) || 'ghost'}</Text>
+                      {`  ·  ${tr(agoStr(it.created_at))}`}
+                    </Text>
                     {it.comments > 0 && (
                       <View style={sharedStyles.metaItem}>
                         <Ionicons name="chatbubble-outline" size={12} color={C.muted} />
@@ -104,7 +121,7 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
                     )}
                   </View>
                 </View>
-              </Btn>
+              </GlassCard>
             );
           })}
           {loading && <ActivityIndicator color={C.muted} style={{ marginVertical: 24 }} />}
@@ -114,7 +131,7 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
               <Text style={sharedStyles.primaryBtnText}>{tr('Továbbiak betöltése')}</Text>
             </Btn>
           )}
-        </ScrollView>
+        </BounceScroll>
         {!!open && (
           <ThreadScreen
             target={{ owner, name, number: open }}
@@ -123,6 +140,7 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
             onChanged={() => load(state, 1)}
           />
         )}
+        {nav.layer}
       </View>
     </Modal>
   );

@@ -10,10 +10,14 @@ import { ic, REASON_ICON } from '../theme/icons';
 import { SWIPE_COMMIT } from '../theme/layout';
 import { moveTo } from '../theme/motion';
 import { alpha, noBorders, themedStyles } from '../theme/theme';
+import { useGo } from '../navigation/ghNav';
+import { GlassCard } from './glass/GlassCard';
 
 export const NotifCard = React.memo(function NotifCard({ n, onPress, onDone, done, keepOnToggle, onToggleImportant, important, onSwipeLock }) {
   const x = useRef(new Animated.Value(0)).current;
   const widthRef = useRef(Dimensions.get('window').width);
+  const go = useGo();
+  const [repoOwner, repoName] = String(n.repo || '').split('/');
   const h = useRef({});
   const canDone = !!onDone && (!!done || !important);
   h.current = { n, onDone, keepOnToggle, onToggleImportant, onSwipeLock, done: !!done, canDone, canStar: !!onToggleImportant };
@@ -110,7 +114,7 @@ export const NotifCard = React.memo(function NotifCard({ n, onPress, onDone, don
         </Animated.View>
       </Animated.View>
       <Animated.View style={{ transform: [{ translateX: x }] }} {...pan.panHandlers}>
-        <Btn
+        <GlassCard as={Btn}
           style={[sharedStyles.card, { marginBottom: 0 }, important && (noBorders() ? { backgroundColor: alpha('#e6b422', 0.16) } : { borderColor: '#6b531a' }), !!done && { opacity: 0.7 }]}
           onPress={() => onPress(n)}
           activeOpacity={0.8}
@@ -124,7 +128,17 @@ export const NotifCard = React.memo(function NotifCard({ n, onPress, onDone, don
           </View>
           <View style={{ flex: 1 }}>
             <View style={sharedStyles.rowCenter}>
-              <Text style={[sharedStyles.cardOwner, { flex: 1 }]} numberOfLines={1}>{n.repo}</Text>
+              <Text style={[sharedStyles.cardOwner, { flex: 1 }]} numberOfLines={1}>
+                {repoName ? (
+                  <>
+                    <Text onPress={go.user(repoOwner)}>{repoOwner}</Text>
+                    /
+                    <Text onPress={go.repo(repoOwner, repoName)}>{repoName}</Text>
+                  </>
+                ) : (
+                  n.repo
+                )}
+              </Text>
               {!!important && <Ionicons name="star" size={14} color={C.orange} style={{ marginRight: 6 }} />}
               {n.unread && <View style={styles.unreadDot} />}
             </View>
@@ -134,7 +148,7 @@ export const NotifCard = React.memo(function NotifCard({ n, onPress, onDone, don
               <Text style={sharedStyles.metaText}>{tr(n.time)}</Text>
             </View>
           </View>
-        </Btn>
+        </GlassCard>
       </Animated.View>
     </View>
   );

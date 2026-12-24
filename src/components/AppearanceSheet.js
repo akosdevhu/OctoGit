@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, TextInput, StyleSheet, Modal, ScrollView, StatusBar, Platform } from 'react-native';
+import { View, Text, TextInput, StyleSheet, StatusBar, Platform } from 'react-native';
+import { AppModal as Modal } from './glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from './ui/Btn';
 import { T2, useLang } from '../i18n/index';
@@ -8,12 +9,17 @@ import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { depthKey, themedStyles, useTheme } from '../theme/theme';
 import { THEMES } from '../theme/themes';
+import { Wallpaper } from './Wallpaper';
+import { useWallpaper } from '../storage/wallpaper';
+import { GlassCard } from './glass/GlassCard';
+import { BounceScroll } from './glass/BounceScroll';
 
 // Kitek, amelyekből egy elem származhat.
 const KIT_NAMES = {
   original: ['OctoGit Original', 'OctoGit Original'],
   minimal: ['OctoGit Minimal', 'OctoGit Minimal'],
   material3: ['Material 3', 'Material 3'],
+  liquidglass: ['Liquid Glass', 'Liquid Glass'],
 };
 // Elemenként és kitenként: mit csinál az adott kit az adott elemmel. Ez jelenik meg a kit neve alatt a választónál.
 // A mélységeffekt, rugózás és nyomás-animáció a kitből jön, külön beállítani nem lehet.
@@ -176,9 +182,11 @@ export function AppearanceSheet({ visible, onClose }) {
   const back = () => (page === 'main' ? onClose() : setPage('main'));
   const title = cur ? T2(cur.name[0], cur.name[1]) : T2('Saját kit', 'My kit');
 
+  const hasWallpaper = !!useWallpaper().uri;
   return (
     <Modal visible={visible} animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : undefined} transparent={Platform.OS !== 'ios'} onRequestClose={back} statusBarTranslucent>
       <View style={sharedStyles.setScreen}>
+        <Wallpaper />
         <View style={[sharedStyles.setTop, Platform.OS === 'android' && { paddingTop: (StatusBar.currentHeight || 24) + 8 }]}>
           <View style={sharedStyles.setTopBtn}>
             <Btn style={sharedStyles.roundBtn} onPress={back}>
@@ -188,7 +196,7 @@ export function AppearanceSheet({ visible, onClose }) {
           <Text style={sharedStyles.setTopTitle}>{title}</Text>
           <View style={sharedStyles.setTopBtn} />
         </View>
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <BounceScroll contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
             {!cur && (
               <>
                 <Text style={sharedStyles.filterLabel}>{T2('Név', 'Name')}</Text>
@@ -214,7 +222,7 @@ export function AppearanceSheet({ visible, onClose }) {
                   ))}
                 </View>
                 <Text style={sharedStyles.filterLabel}>{T2('Elemek', 'Elements')}</Text>
-                <View style={styles.list}>
+                <GlassCard as={View} style={styles.list}>
                   {PARTS.map((part, i) => (
                     <Btn key={part.id} style={[styles.partRow, i === PARTS.length - 1 && { borderBottomWidth: 0 }]} activeOpacity={0.6} onPress={() => setPage(part.id)}>
                       <View style={styles.partIcon}>
@@ -227,7 +235,7 @@ export function AppearanceSheet({ visible, onClose }) {
                       <Ionicons name="chevron-forward" size={18} color={C.muted} />
                     </Btn>
                   ))}
-                </View>
+                </GlassCard>
               </>
             )}
 
@@ -238,19 +246,19 @@ export function AppearanceSheet({ visible, onClose }) {
                 {THEMES.map((k) => {
                   const on = parts[cur.id] === k.id;
                   return (
-                    <Btn key={k.id} style={[styles.kitOpt, on && styles.kitOptOn]} activeOpacity={0.7} onPress={() => setPartKit(cur, k.id)}>
+                    <GlassCard as={Btn} key={k.id} style={[styles.kitOpt, on && styles.kitOptOn]} activeOpacity={0.7} onPress={() => setPartKit(cur, k.id)}>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.cardName}>{T2(KIT_NAMES[k.id][0], KIT_NAMES[k.id][1])}</Text>
                         <Text style={styles.cardDesc}>{T2(partKitDesc(cur.id, k.id)[0], partKitDesc(cur.id, k.id)[1])}</Text>
                       </View>
                       <Ionicons name={on ? 'radio-button-on' : 'radio-button-off'} size={22} color={on ? C.accent : C.muted} />
-                    </Btn>
+                    </GlassCard>
                   );
                 })}
               </>
             )}
-        </ScrollView>
-        <View style={styles.footer}>
+        </BounceScroll>
+        <View style={[styles.footer, hasWallpaper && { backgroundColor: 'transparent' }]}>
           <Btn style={[sharedStyles.primaryBtn, { marginTop: 0 }]} onPress={cur ? back : save}>
             <Text style={sharedStyles.primaryBtnText}>{cur ? T2('Kész', 'Done') : T2('Mentés és használat', 'Save and use')}</Text>
           </Btn>

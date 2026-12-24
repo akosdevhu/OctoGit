@@ -1,25 +1,47 @@
 import { GH_API } from '../config/constants';
 import { setLogoutReason, getStoredToken, hasRefreshToken, refreshAccessToken } from '../../auth';
 import { demoRoute } from './demo/demoRoutes';
+import { cacheEpoch, cacheGet, cacheSet, clearHttpCache, dedupe } from './httpCache';
 import { fmtDate } from '../utils/format';
+
+// Feltételes lekérés (ETag) + kérés-összevonás (lásd httpCache.js): a változatlan adat 304-es, üres válasz,
+// az egyszerre induló azonos kérések (pl. ugyanaz a repó több helyről) egyetlen hálózati kérésen osztoznak.
+async function fetchText(path, token, raw, key) {
+  const hit = cacheGet(key);
+  const ep = cacheEpoch();
+  const res = await fetch(GH_API + path, {
+    headers: {
+      Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+      // A GitHub a válaszokat 60 mp-ig gyorsítótárazhatónak jelöli, ezért az eszköz régi adatot adna vissza egy kiadás vagy
+      // módosítás után. A no-cache miatt minden kérés újraellenőrzi (ETag-gel: ha nem változott, a 304 válasz olcsó).
+      'Cache-Control': 'no-cache',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(hit ? { 'If-None-Match': hit.etag } : {}),
+    },
+  });
+  if (res.status === 304 && hit) return hit.text;
+  if (!res.ok) {
+    if (res.status === 401 && token) clearHttpCache();
+    const e = new Error(String(res.status));
+    e.status = res.status;
+    throw e;
+  }
+  const text = await res.text();
+  const etag = res.headers && res.headers.get ? res.headers.get('etag') : null;
+  if (etag) cacheSet(key, etag, text, ep);
+  return text;
+}
 
 export async function ghGet(path, token, raw) {
   if (!token) {
     const d = demoRoute('GET', path, null, raw);
     if (d !== undefined) return d;
   }
-  const res = await fetch(GH_API + path, {
-    headers: {
-      Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-  });
-  if (!res.ok) {
-    const e = new Error(String(res.status));
-    e.status = res.status;
-    throw e;
-  }
-  return raw ? res.text() : res.json();
+  // A kulcsban a hitelesítés megléte is benne van: a belépett és a névtelen válasz nem keveredhet.
+  const key = `${raw ? 'r' : 'j'}${token ? 'a' : 'n'}|${path}`;
+  const text = await dedupe(key, () => fetchText(path, token, raw, key));
+  // Minden hívó a saját példányt kapja (a szöveget osztjuk, a parse hívónként történik).
+  return raw ? text : JSON.parse(text);
 }
 
 export async function tokenReallyInvalid(token) {
@@ -136,6 +158,33 @@ export async function searchRepos(token, q) {
   }
   try {
     const d = await ghGet(`/search/repositories?q=${encodeURIComponent(q)}&per_page=25`, token);
+    ((d && d.items) || []).forEach(push);
+  } catch (e) {
+    if (!out.length) throw e;
+  }
+  return out;
+}
+
+// Fiókok (felhasználók és szervezetek) keresése. Pontos felhasználónévnél a találat előre kerül.
+export async function searchUsers(token, query) {
+  const q = String(query || '').trim().replace(/^@/, '');
+  const out = [];
+  const seen = new Set();
+  const push = (u) => {
+    if (!u || !u.login) return;
+    const k = u.login.toLowerCase();
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ login: u.login, avatar: u.avatar_url || '', type: u.type || 'User' });
+  };
+  if (!q) return out;
+  if (/^[A-Za-z0-9-]+$/.test(q)) {
+    try {
+      push(await ghGet(`/users/${q}`, token));
+    } catch (e) {}
+  }
+  try {
+    const d = await ghGet(`/search/users?q=${encodeURIComponent(q)}&per_page=25`, token);
     ((d && d.items) || []).forEach(push);
   } catch (e) {
     if (!out.length) throw e;

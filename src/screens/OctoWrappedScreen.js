@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View,
   Text,
-  Modal,
   Animated,
   Easing,
   PanResponder,
@@ -14,6 +13,7 @@ import {
   ActivityIndicator,
   useWindowDimensions,
 } from 'react-native';
+import { AppModal as Modal } from '../components/glass/GlassLayer';
 import Svg, { Defs, LinearGradient, Stop, Rect, Circle } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { T2, useLang } from '../i18n/index';
@@ -24,7 +24,7 @@ import { getWrappedYear, getWrappedYears, isWrappedUnlocked, sumMap, topList, wr
 const DUR = 6500; // egy dia hossza (ms), tartásra megáll
 
 // Spotify Wrapped-szerű, telített színpárok: [háttér eleje, háttér vége], szöveg, kiemelés.
-const PAL = {
+export const PAL = {
   intro: { from: '#1DB954', to: '#128a3c', fg: '#0b0b0b', acc: '#ffffff', shape: 0 },
   opens: { from: '#F037A5', to: '#b81a78', fg: '#2a0a3a', acc: '#CDF564', shape: 1 },
   top: { from: '#7358FF', to: '#3a1fb8', fg: '#CDF564', acc: '#ffffff', shape: 2 },
@@ -93,7 +93,11 @@ function GradientCard({ id, from, to, style, children }) {
   );
 }
 
-function Backdrop({ pal, w, h }) {
+// gw / gh: az alakzatok méretének alapja (alapból a felület mérete). Kisebb felületen (pl. a főoldali kártya) a teljes képernyő
+// méretének arányosan kicsinyített értékét kapja, így a körök a felülethez képest ugyanakkorák, mint a wrapped diáján.
+export function Backdrop({ pal, w, h, gw, gh }) {
+  const GW = gw || w;
+  const GH = gh || h;
   const spin = useRef(new Animated.Value(0)).current;
   const pop = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -124,13 +128,13 @@ function Backdrop({ pal, w, h }) {
         <Svg width={S} height={S}>
           {shapes.map(([a, d, r, kind, col, op], i) => {
             const rad = (a * Math.PI) / 180;
-            const cx = S / 2 + Math.cos(rad) * d * h;
-            const cy = S / 2 + Math.sin(rad) * d * h;
+            const cx = S / 2 + Math.cos(rad) * d * GH;
+            const cy = S / 2 + Math.sin(rad) * d * GH;
             const color = col === 'a' ? pal.acc : pal.fg;
             return kind === 'f' ? (
-              <Circle key={i} cx={cx} cy={cy} r={r * w} fill={color} opacity={op} />
+              <Circle key={i} cx={cx} cy={cy} r={r * GW} fill={color} opacity={op} />
             ) : (
-              <Circle key={i} cx={cx} cy={cy} r={r * w} fill="none" stroke={color} strokeWidth={Math.max(10, w * 0.04)} opacity={op} />
+              <Circle key={i} cx={cx} cy={cy} r={r * GW} fill="none" stroke={color} strokeWidth={Math.max(10 * (GW / w), GW * 0.04)} opacity={op} />
             );
           })}
         </Svg>

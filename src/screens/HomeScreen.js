@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text } from 'react-native';
+import { View, Text, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NotifCard } from '../components/NotifCard';
 import { PinPicker } from '../components/PinPicker';
 import { PullScroll } from '../components/PullScroll';
 import { SectionHeader } from '../components/SectionHeader';
 import { SwipeRepoCard } from '../components/SwipeRepoCard';
+import { SwipeDismiss } from '../components/SwipeDismiss';
 import { Btn } from '../components/ui/Btn';
 import { EmptyText } from '../components/ui/EmptyText';
 import { T2 } from '../i18n/index';
@@ -13,6 +14,8 @@ import { sharedStyles } from '../styles/shared';
 import { ic } from '../theme/icons';
 import { BOTTOM_EXTRA, HeaderInsetContext } from '../theme/insets';
 import { repoSheet } from '../utils/sheets';
+import { Backdrop, PAL } from './OctoWrappedScreen';
+import { SH } from '../theme/theme';
 
 export function HomeScreen({
   repos,
@@ -29,6 +32,9 @@ export function HomeScreen({
   onRefresh,
   pinnedKeys,
   onTogglePin,
+  wrappedYear,
+  onOpenWrapped,
+  onDismissWrapped,
 }) {
   const hdrInset = React.useContext(HeaderInsetContext);
   const [swiping, setSwiping] = useState(false);
@@ -38,6 +44,10 @@ export function HomeScreen({
   );
 
   const [pinOpen, setPinOpen] = useState(false);
+  const [wrappedBox, setWrappedBox] = useState(null);
+  const win = useWindowDimensions();
+  // A kártya a wrapped diájának kicsinyített mása: a körök mérete a felület területének arányában csökken.
+  const wk = wrappedBox ? Math.min(1, Math.sqrt((wrappedBox.w * wrappedBox.h) / (win.width * win.height))) : 1;
   const pinnedRepos = useMemo(() => {
     const byKey = new Map(repos.map((r) => [`${r.owner}/${r.name}`, r]));
     return pinnedKeys.map((k) => byKey.get(k)).filter(Boolean);
@@ -55,6 +65,42 @@ export function HomeScreen({
         chipInset={16}
       >
         <View style={sharedStyles.listPad}>
+          {!!wrappedYear && (
+            // Ugyanaz a háttér, mint a wrapped első diája (zöld színátmenet, lassan forgó körök), ugyanazzal a mozgással.
+            // Balról jobbra húzva eltüntethető (az adott évre végleg, a megnézettnél is eltűnik).
+            <SwipeDismiss
+              style={{ marginBottom: 8 }}
+              radius={SH.card}
+              icon="trash"
+              label={T2('Törlés', 'Delete')}
+              onDismiss={onDismissWrapped}
+              onSwipeLock={setSwiping}
+            >
+            <View style={{ borderRadius: SH.card, overflow: 'hidden', backgroundColor: PAL.intro.to }}>
+              {!!wrappedBox && <Backdrop pal={PAL.intro} w={wrappedBox.w} h={wrappedBox.h} gw={win.width * wk} gh={win.height * wk} />}
+              <Btn
+                style={{ flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 }}
+                onPress={onOpenWrapped}
+                activeOpacity={0.8}
+                onLayout={(e) => {
+                  const { width, height } = e.nativeEvent.layout;
+                  setWrappedBox((p) => (p && p.w === width && p.h === height ? p : { w: width, h: height }));
+                }}
+              >
+                <Ionicons name="sparkles" size={24} color={PAL.intro.fg} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: PAL.intro.fg, fontSize: 16, fontWeight: '800' }}>
+                    {T2(`Megérkezett az OctoWrapped ${wrappedYear}`, `OctoWrapped ${wrappedYear} is here`)}
+                  </Text>
+                  <Text style={{ color: PAL.intro.fg, opacity: 0.75, fontSize: 12.5, marginTop: 3 }}>
+                    {T2('Koppints, és nézd meg, milyen éved volt a GitHubon.', 'Tap to see how your year on GitHub went.')}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={PAL.intro.fg} />
+              </Btn>
+            </View>
+            </SwipeDismiss>
+          )}
           <SectionHeader
             title="Repók"
             action="Mind"

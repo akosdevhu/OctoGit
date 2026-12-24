@@ -1,8 +1,15 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, ScrollView, Platform, Modal, ActivityIndicator, Keyboard, Dimensions } from 'react-native';
+import { View, Text, TextInput, ScrollView, Platform, ActivityIndicator, Keyboard, Dimensions, Animated, Easing } from 'react-native';
+import { AppModal as Modal } from '../components/glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { starRepo, unstarRepo } from '../../github';
 import { AddMenu } from '../components/AddMenu';
+import { FileMenu } from '../components/FileMenu';
+import { MoveDialog } from '../components/MoveDialog';
+import { deleteFile, moveFile } from '../services/fileOps';
+import { RepoSettingsScreen } from './RepoSettingsScreen';
+import { useMe } from './thread/shared';
+import { onDataChanged, refreshSoon } from '../utils/dataEvents';
 import { appAlert } from '../components/AppAlert';
 import { isDemoImg } from '../components/DemoBanner';
 import { PullScroll } from '../components/PullScroll';
@@ -48,14 +55,19 @@ import { fmt } from '../utils/format';
 import { openExternal } from '../utils/links';
 import { encPath, parentDir, resolveRepoPath } from '../utils/path';
 import { escRe } from '../utils/text';
-import { themedStyles } from '../theme/theme';
+import { noBorders, themedStyles } from '../theme/theme';
 import { ListInput } from '../components/editor/ListInput';
+import { GhNavContext, makeGo } from '../navigation/ghNav';
+import { Wallpaper } from '../components/Wallpaper';
+import { GlassCard } from '../components/glass/GlassCard';
 
 // Lusta betöltés: a csillagozók listája maga is repó- és profilképernyőket nyit, így nincs körkörös import.
 const ProfileListScreen = lazyScreen(() => require('./ProfileListScreen').ProfileListScreen);
 
-export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fromOwner }) {
+export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fromOwner, onRepoSaved, onRepoDeleted }) {
   const { owner, name } = repo || {};
+  const me = useMe();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // Az issue sablonokat előre letöltjük, hogy az „új issue” gombnál ne kelljen rájuk várni.
   useEffect(() => {
     if (owner && name) getIssueTemplates(owner, name, token);
@@ -64,6 +76,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     trackRepoView(owner, name);
   }, [owner, name]);
   const gh = useGhLinks();
+  const go = useMemo(() => makeGo(gh.open), [gh.open]);
   const [info, setInfo] = useState(null);
   const [path, setPath] = useState('');
   const [entries, setEntries] = useState([]);
@@ -83,6 +96,9 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
   const [filesView, setFilesView] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState(null);
+  const [fileMenu, setFileMenu] = useState(null); // { entry, anchor }
+  const [moving, setMoving] = useState(null); // az áthelyezendő fájl
+  const [busyPath, setBusyPath] = useState('');
   const [composer, setComposer] = useState(null);
   const [orionOpen, setOrionOpen] = useState(false);
   const [thread, setThread] = useState(null);
@@ -90,6 +106,25 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
   const [cnt, setCnt] = useState({ issue: null, pr: null });
   const [ownerOpen, setOwnerOpen] = useState(false);
   const [starsOpen, setStarsOpen] = useState(false);
+  const [forksOpen, setForksOpen] = useState(false);
+  const [branchesOpen, setBranchesOpen] = useState(false);
+  const [branches, setBranches] = useState(null);
+  const [branchesLoading, setBranchesLoading] = useState(false);
+  const [branchesErr, setBranchesErr] = useState('');
+  const brSeq = useRef(0);
+  const [brMounted, setBrMounted] = useState(false);
+  // 0 = csukva, 1 = nyitva: ez hajtja a nyíl forgását és a sorok beúszását.
+  const brProg = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const a = Animated.timing(brProg, {
+      toValue: branchesOpen ? 1 : 0,
+      duration: branchesOpen ? 520 : 220,
+      easing: branchesOpen ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    });
+    a.start();
+    return () => a.stop();
+  }, [branchesOpen, brProg]);
   const [starLocal, setStarLocal] = useState(null);
   const [starBase, setStarBase] = useState(null);
   const { watchedSet: ctxWatched, onToggleWatch: ctxToggleWatch } = React.useContext(GhLinkContext);
@@ -237,6 +272,12 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
   useEffect(() => {
     if (!repo) return undefined;
     setInfo(null);
+    setBranchesOpen(false);
+    setBrMounted(false);
+    brProg.setValue(0);
+    setBranches(null);
+    setBranchesErr('');
+    brSeq.current += 1;
     setPath('');
     setEntries([]);
     setReadme(null);
@@ -313,22 +354,24 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     const base = { name: entry.name, path: entry.path };
     setLoading(true);
     setError('');
+    const show = (f) => {
+      setFile(f);
+      return f;
+    };
     try {
       if (IMG_EXT.test(entry.name)) {
         const uri = await loadRepoImage(owner, name, entry.path, token);
-        if (id === seq.current) setFile({ ...base, kind: 'image', uri });
-        return;
+        return id === seq.current ? show({ ...base, kind: 'image', uri }) : null;
       }
       if (entry.size > FILE_MAX_BYTES) {
-        if (id === seq.current) setFile({ ...base, kind: 'other', msg: 'A fájl túl nagy az előnézethez.' });
-        return;
+        return id === seq.current ? show({ ...base, kind: 'other', msg: 'A fájl túl nagy az előnézethez.' }) : null;
       }
       const t = String(await ghGet(`/repos/${owner}/${name}/contents/${encPath(entry.path)}`, token, true));
-      if (id !== seq.current) return;
+      if (id !== seq.current) return null;
       if (t.indexOf('\u0000') !== -1) {
-        setFile({ ...base, kind: 'other', msg: 'Ez a fájl nem szöveges, nem jeleníthető meg.' });
+        return show({ ...base, kind: 'other', msg: 'Ez a fájl nem szöveges, nem jeleníthető meg.' });
       } else {
-        setFile({
+        return show({
           ...base,
           kind: 'text',
           text: t.slice(0, FILE_MAX_CHARS),
@@ -341,6 +384,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     } finally {
       if (id === seq.current) setLoading(false);
     }
+    return null;
   };
 
   const openPath = async (p) => {
@@ -394,6 +438,15 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
   const demoWrite = !token && isDemoRepo(owner, name);
   const canPush = !!(info && info.permissions && info.permissions.push && (token || demoWrite));
   const showPlus = (!!token || demoWrite) && (relView ? canPush : true);
+  // Beállítások: csak a repó tulajdonosának. A GitHub a személyes repón csak a tulajdonosnak ad admin jogot
+  // (szervezeti repónál az adminnak), ezért ez nem függ attól, hogy a saját felhasználónk már betöltődött-e.
+  const isOwner =
+    !!token &&
+    !!info &&
+    (!!(info.permissions && info.permissions.admin) ||
+      (!!me && String(owner).toLowerCase() === String(me).toLowerCase()));
+  // Csak a repó főoldalán (nem mappában, fájlban, a Fájlok vagy a kiadások nézetben).
+  const showSettings = isOwner && !relView && !file && !filesView && !path;
 
   const applyEditFormat = (k) => {
     draftHist.mark();
@@ -425,7 +478,16 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     else setEditing(false);
   };
 
-  const save = async () => {
+  // Mentés előtt mindig rákérdezünk, hogy véletlenül ne kerüljön commit a repóba.
+  const save = () => {
+    if (!file || saving) return;
+    appAlert(T2('Biztosan mented?', 'Save changes?'), T2(`A(z) ${file.path} módosítása commitként felkerül a GitHubra.`, `Changes to ${file.path} will be committed to GitHub.`), [
+      { text: T2('Mégse', 'Cancel'), style: 'cancel' },
+      { text: T2('Mentés', 'Save'), onPress: commitEdit },
+    ]);
+  };
+
+  const commitEdit = async () => {
     if (!file || saving) return;
     setSaving(true);
     setSaveErr('');
@@ -441,6 +503,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
       setFile({ ...file, text: draft });
       if (readme && readme.path === file.path) setReadme({ ...readme, text: draft.slice(0, FILE_MAX_CHARS) });
       setEditing(false);
+      refreshSoon();
     } catch (e) {
       setSaveErr(
         e && (e.status === 409 || e.status === 422)
@@ -494,25 +557,60 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     await Promise.all(tasks);
   };
 
-  const afterCommit = () => {
-    const d = composer ? composer.dir : path;
-    setComposer(null);
-    loadDir(d);
-  };
-
-  const afterRelease = (rel) => {
-    setComposer(null);
+  const pendingRel = useRef(null);
+  const pathNow = useRef('');
+  pathNow.current = path;
+  const quietRef = useRef(null);
+  // Csendes (jelző nélküli) frissítés: a megnyitott nézetet nem zárja be, és nem villantja fel a töltésjelzőt.
+  quietRef.current = () => {
+    if (!owner || !name) return;
+    ghGet(`/repos/${owner}/${name}`, token)
+      .then((d) => setInfo(d))
+      .catch(() => {});
     ghGet(`/repos/${owner}/${name}/releases?per_page=20`, token)
       .then((d) => {
         const l = Array.isArray(d) ? d : [];
         setReleases(l);
-        if (rel && l.some((r) => r.id === rel.id)) {
+        const pr = pendingRel.current;
+        if (pr && l.some((r) => r.id === pr.id)) {
+          pendingRel.current = null;
           setFile(null);
           setEditing(false);
-          setRelView({ all: true, id: rel.id });
+          setRelView({ all: true, id: pr.id });
         }
       })
       .catch(() => {});
+    loadCounts();
+    if (!file && !editing && !relView && !filesView) {
+      const p = path;
+      ghGet(`/repos/${owner}/${name}/contents/${encPath(p)}`, token)
+        .then((list) => {
+          if (!Array.isArray(list) || pathNow.current !== p) return;
+          setEntries(
+            list.slice().sort((a, b) => {
+              if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
+              return a.name.localeCompare(b.name);
+            })
+          );
+        })
+        .catch(() => {});
+    }
+  };
+  useEffect(() => onDataChanged(() => quietRef.current && quietRef.current()), []);
+
+  const afterCommit = () => {
+    const d = composer ? composer.dir : path;
+    setComposer(null);
+    loadDir(d);
+    refreshSoon();
+  };
+
+  // Új vagy módosított kiadás után: a lista párszor egymás után újratöltődik, mert a GitHub néha csak másodpercek múlva
+  // mutatja; amint a kiadás megjelenik, megnyílik.
+  const afterRelease = (rel) => {
+    setComposer(null);
+    pendingRel.current = rel || null;
+    refreshSoon();
   };
 
   const openRelFromBox = (id) => {
@@ -522,7 +620,103 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     }, 80);
   };
 
+  // --- Fájlműveletek (hárompontos menü) ---
+  const opError = (title, e) => {
+    appAlert(
+      title,
+      e && e.exists
+        ? T2('Ezen az útvonalon már van fájl vagy mappa.', 'There is already a file or folder at that path.')
+        : e && (e.status === 409 || e.status === 422)
+        ? T2('A repó közben megváltozott, vagy az ág védett. Frissíts, és próbáld újra.', 'The repo changed meanwhile, or the branch is protected. Refresh and try again.')
+        : e && (e.status === 403 || e.status === 404)
+        ? T2('Nincs írási jogod, vagy a fájl már nem létezik.', 'You have no write access, or the file no longer exists.')
+        : T2('Nem sikerült. Ellenőrizd az internetkapcsolatot.', 'It failed. Check your internet connection.')
+    );
+  };
+
+  // A lista azonnal frissül (a GitHub néha csak pár másodperc múlva adja vissza az új állapotot).
+  const applyListChange = (from, to) => {
+    if (readme && readme.path === from) setReadme(null);
+    // Ha közben másik mappába léptél, az a lista már friss: nem írjuk felül a régivel.
+    if (pathNow.current !== path) return;
+    let next = entries.filter((en) => en.path !== from);
+    const pre = path ? `${path}/` : '';
+    if (to && to.startsWith(pre)) {
+      const tail = to.slice(pre.length);
+      const first = tail.split('/')[0];
+      const isDir = tail.includes('/');
+      if (!next.some((en) => en.name === first)) {
+        next = next
+          .concat({ name: first, path: pre + first, type: isDir ? 'dir' : 'file', size: 0 })
+          .sort((a, b) => (a.type !== b.type ? (a.type === 'dir' ? -1 : 1) : a.name.localeCompare(b.name)));
+      }
+    }
+    // Az üressé vált mappa a Gitben megszűnik: egy szinttel feljebb lépünk.
+    if (!next.length && path) loadDir(path.split('/').slice(0, -1).join('/'));
+    else setEntries(next);
+  };
+
+  const runFileOp = async (entry, title, op, to) => {
+    setBusyPath(entry.path);
+    try {
+      await op();
+      if (!editAlive.current) return;
+      applyListChange(entry.path, to);
+      refreshSoon([2500, 6000]);
+    } catch (e) {
+      if (editAlive.current) opError(title, e);
+    } finally {
+      if (editAlive.current) setBusyPath('');
+    }
+  };
+
+  const target = (extra) => ({ owner, name, token, branch: info && info.default_branch, ...extra });
+
+  const confirmDelete = (entry) => {
+    appAlert(T2('Biztosan törlöd?', 'Delete this file?'), entry.path, [
+      { text: T2('Mégse', 'Cancel'), style: 'cancel' },
+      {
+        text: T2('Törlés', 'Delete'),
+        style: 'destructive',
+        onPress: () => runFileOp(entry, T2('Törlés', 'Delete'), () => deleteFile(target({ path: entry.path }))),
+      },
+    ]);
+  };
+
+  const confirmMove = (entry, to) => {
+    appAlert(T2('Biztosan áthelyezed?', 'Move this file?'), `${entry.path}\n→ ${to}`, [
+      { text: T2('Mégse', 'Cancel'), style: 'cancel' },
+      {
+        text: T2('Áthelyezés', 'Move'),
+        onPress: () => {
+          setMoving(null);
+          runFileOp(entry, T2('Áthelyezés', 'Move'), () => moveFile(target({ from: entry.path, to })), to);
+        },
+      },
+    ]);
+  };
+
+  const editEntry = async (entry) => {
+    const f = await openFile(entry);
+    if (!f || !editAlive.current) return;
+    if (f.kind === 'text' && f.full) beginEdit(f);
+    else appAlert(T2('Nem szerkeszthető', 'Cannot edit'), T2('Ezt a fájlt az appban nem lehet szerkeszteni (nem szöveges, vagy túl nagy).', 'This file cannot be edited in the app (not text, or too large).'));
+  };
+
+  const pickFileAction = (k) => {
+    const entry = fileMenu && fileMenu.entry;
+    setFileMenu(null);
+    if (!entry) return;
+    if (k === 'edit') editEntry(entry);
+    else if (k === 'move') setMoving(entry);
+    else confirmDelete(entry);
+  };
+
   const goBack = () => {
+    if (fileMenu) {
+      setFileMenu(null);
+      return;
+    }
     if (relView) {
       setRelView(null);
       return;
@@ -563,9 +757,43 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
   latestFns.current = { loadDir, openFile };
   const openEntry = useRef((en) => (en.type === 'dir' ? latestFns.current.loadDir(en.path) : latestFns.current.openFile(en))).current;
 
+  const openFileMenu = useRef((entry, anchor) => setFileMenu({ entry, anchor })).current;
+
   if (!repo) return null;
   const url = (info && info.html_url) || repo.url || `https://github.com/${owner}/${name}`;
   const desc = (info && info.description) || repo.desc;
+  // Az ágak listája a statisztika-kapszulán belül nyílik le; először nyitáskor töltjük be.
+  const loadBranches = async () => {
+    const id = ++brSeq.current;
+    const def = info && info.default_branch;
+    setBranchesLoading(true);
+    setBranchesErr('');
+    try {
+      let list;
+      if (!token) {
+        // Bemutató mód: minta ágak.
+        list = [def || 'main', 'dev'].filter((n, i, a) => a.indexOf(n) === i).map((n) => ({ name: n, isProtected: false }));
+      } else {
+        const data = await ghGet(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches?per_page=100`, token);
+        list = (Array.isArray(data) ? data : []).map((b) => ({ name: b.name, isProtected: !!b.protected }));
+      }
+      // Az alapértelmezett ág legyen legelöl.
+      list.sort((a, b) => (a.name === def ? -1 : b.name === def ? 1 : 0));
+      if (id !== brSeq.current) return;
+      setBranches(list);
+    } catch (e) {
+      if (id === brSeq.current) setBranchesErr(errText(e));
+    } finally {
+      if (id === brSeq.current) setBranchesLoading(false);
+    }
+  };
+  const toggleBranches = () => {
+    const next = !branchesOpen;
+    if (next) setBrMounted(true);
+    setBranchesOpen(next);
+    if (next && branches == null && !branchesLoading) loadBranches();
+  };
+
   const lang = (info && info.language) || repo.lang;
   const stars = info ? info.stargazers_count : repo.stars;
   const forks = info ? info.forks_count : repo.forks;
@@ -639,14 +867,23 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
 
   return (
     <Modal animationType="slide" onRequestClose={goBack} statusBarTranslucent>
+      <GhNavContext.Provider value={go}>
       <View style={sharedStyles.repoWrap}>
+        <Wallpaper />
         <View style={sharedStyles.repoHead}>
           <Btn style={sharedStyles.roundBtn} onPress={goBack}>
             <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
           </Btn>
           <View style={{ flex: 1 }}>
-            <Text style={sharedStyles.repoOver} numberOfLines={1} onPress={isRoot ? openOwner : undefined}>
-              {relView ? `${owner}/${name}` : file ? `${owner}/${name}/${file.path}` : filesView ? `${owner}/${name}` : path ? `${owner}/${name}/${path}` : owner}
+            <Text style={sharedStyles.repoOver} numberOfLines={1}>
+              <Text onPress={editing ? undefined : openOwner}>{owner}</Text>
+              {!isRoot && (
+                <>
+                  /
+                  <Text onPress={editing ? undefined : () => loadDir('')}>{name}</Text>
+                  {file ? `/${file.path}` : !relView && !filesView && path ? `/${path}` : ''}
+                </>
+              )}
             </Text>
             <Text style={sharedStyles.repoTitle} numberOfLines={1}>{title}</Text>
           </View>
@@ -674,6 +911,11 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                     <Ionicons name="add" size={22} color={ic('add')} />
                   </Btn>
                 </View>
+              )}
+              {showSettings && (
+                <Btn style={sharedStyles.roundBtn} onPress={() => setSettingsOpen(true)}>
+                  <Ionicons name="settings-outline" size={19} color={ic('settings-outline')} />
+                </Btn>
               )}
               <Btn style={sharedStyles.roundBtn} onPress={() => openExternal(relView ? `${url}/releases` : url)}>
                 <Ionicons name="open-outline" size={19} color={ic('open-outline')} />
@@ -706,7 +948,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
           >
             {!file && !path && !relView && !filesView && (
               <WatchSwipe item={repo} watched={watching} onToggleWatch={toggleWatchHere} onSwipeLock={setWatchSwiping} capBottom={16}>
-                <View style={styles.repoInfo}>
+                <GlassCard as={View} style={styles.repoInfo}>
                   <View style={sharedStyles.rowCenter}>
                     <Btn style={[sharedStyles.rowCenter, { flexShrink: 1, marginRight: 12 }]} onPress={openOwner}>
                       {avatar ? (
@@ -729,33 +971,76 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                   </View>
                   {!!desc && <AText style={styles.repoDesc}>{desc}</AText>}
                   <View style={styles.repoStats}>
-                    {!!lang && (
-                      <View style={styles.repoStat}>
-                        <Ionicons name="code-slash-outline" size={14} color={ic('code-slash-outline')} />
-                        <Text style={styles.repoStatText}>{lang}</Text>
-                      </View>
-                    )}
-                    {stars != null && (
-                      // A csillagok számára koppintva megnyílik, hogy ki csillagozta a repót.
-                      <Btn style={styles.repoStat} onPress={() => setStarsOpen(true)} activeOpacity={0.6} hitSlop={8}>
-                        <Ionicons name="star" size={14} color={ic('star')} />
-                        <Text style={styles.repoStatText}>{fmt(stars + starDelta)}</Text>
-                      </Btn>
-                    )}
-                    {forks != null && (
-                      <View style={styles.repoStat}>
-                        <Ionicons name="git-network-outline" size={14} color={ic('git-network-outline')} />
-                        <Text style={styles.repoStatText}>{fmt(forks)}</Text>
-                      </View>
-                    )}
-                    {!!(info && info.default_branch) && (
-                      <View style={styles.repoStat}>
-                        <Ionicons name="git-branch-outline" size={14} color={ic('git-branch-outline')} />
-                        <Text style={styles.repoStatText}>{info.default_branch}</Text>
-                      </View>
+                    {(!!lang || stars != null || forks != null || !!(info && info.default_branch)) && (
+                      // Kapszula: a koppintható statisztikák egy csoportban, rövid elválasztókkal.
+                      <GlassCard as={View} style={styles.repoCapsule}>
+                        <View style={styles.repoCapsuleRow}>
+                        {[
+                          !!lang && (
+                            // A kódnyelv csak információ, nem koppintható.
+                            <View key="lang" style={styles.repoSeg}>
+                              <Text style={styles.repoSegNum} numberOfLines={1}>
+                                {lang}
+                              </Text>
+                            </View>
+                          ),
+                          stars != null && (
+                            // A csillagok számára koppintva megnyílik, hogy ki csillagozta a repót.
+                            <Btn key="stars" style={[styles.repoSeg, styles.repoSegSm]} onPress={() => setStarsOpen(true)} activeOpacity={0.55}>
+                              <Ionicons name="star" size={14} color={ic('star')} />
+                              <Text style={styles.repoSegNum}>{fmt(stars + starDelta)}</Text>
+                            </Btn>
+                          ),
+                          forks != null && (
+                            // A forkok számára koppintva megnyílik, hogy ki forkolta a repót.
+                            <Btn key="forks" style={[styles.repoSeg, styles.repoSegSm]} onPress={() => setForksOpen(true)} activeOpacity={0.55}>
+                              <Ionicons name="git-network-outline" size={14} color={ic('git-network-outline')} />
+                              <Text style={styles.repoSegNum}>{fmt(forks)}</Text>
+                            </Btn>
+                          ),
+                          !!(info && info.default_branch) && (
+                            // Az ágra koppintva lefelé kinyílik az ágak listája a kapszulán belül.
+                            <Btn key="branch" style={styles.repoSeg} onPress={toggleBranches} activeOpacity={0.55}>
+                              <Ionicons name="git-branch-outline" size={14} color={ic('git-branch-outline')} />
+                              <Text style={styles.repoSegNum} numberOfLines={1}>
+                                {info.default_branch}
+                              </Text>
+                              <Animated.View style={{ transform: [{ rotate: brProg.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) }] }}>
+                                <Ionicons name="chevron-down" size={11} color={C.muted} />
+                              </Animated.View>
+                            </Btn>
+                          ),
+                        ]
+                          .filter(Boolean)
+                          .map((seg, i) =>
+                            i === 0 ? (
+                              seg
+                            ) : (
+                              <React.Fragment key={seg.key}>
+                                <View style={styles.repoSegSep} />
+                                {seg}
+                              </React.Fragment>
+                            ),
+                          )}
+                        </View>
+                        {brMounted && (
+                          <BranchPanel
+                            open={branchesOpen}
+                            prog={brProg}
+                            onClosed={() => setBrMounted(false)}
+                            list={branches}
+                            loading={branchesLoading}
+                            err={branchesErr}
+                            defaultBranch={info && info.default_branch}
+                            owner={owner}
+                            name={name}
+                            onRetry={loadBranches}
+                          />
+                        )}
+                      </GlassCard>
                     )}
                   </View>
-                </View>
+                </GlassCard>
               </WatchSwipe>
             )}
 
@@ -773,12 +1058,12 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
               <View>
                 <Btn style={styles.orionBtn} onPress={() => setOrionOpen(true)}>
                   <Ionicons name="storefront-outline" size={18} color="#fff" />
-                  <Text style={styles.orionText}>{T2('Küldés az Orion Store-ba', 'Send it to Orion Store')}</Text>
+                  <Text style={styles.orionText}>{T2('Küldés az Orion Store-ba', 'Send to Orion Store')}</Text>
                 </Btn>
                 {releases.length === 0 && (
-                  <View style={sharedStyles.relBox}>
+                  <GlassCard as={View} style={sharedStyles.relBox}>
                     <Text style={sharedStyles.repoNote}>{tr('Még nincs kiadás.')}</Text>
-                  </View>
+                  </GlassCard>
                 )}
                 {(() => {
                   const segs = [];
@@ -789,7 +1074,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                     else segs.push({ open, items: [r] });
                   });
                   return segs.map((sg) => (
-                    <View
+                    <GlassCard as={View}
                       key={sg.items[0].id}
                       style={sharedStyles.relBox}
                       onLayout={(e) => {
@@ -830,7 +1115,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                           )}
                         </View>
                       ))}
-                    </View>
+                    </GlassCard>
                   ));
                 })()}
               </View>
@@ -864,7 +1149,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                   </View>
                 )}
                 {isMd && editMode === 'preview' ? (
-                  <View style={[styles.ghBox, { minHeight: 200 }]}>
+                  <GlassCard as={View} style={[styles.ghBox, { minHeight: 200 }]}>
                     {draft.trim() ? (
                       <GhReadme
                         owner={owner}
@@ -880,7 +1165,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                     ) : (
                       <Text style={sharedStyles.repoNote}>{tr('Nincs mit előnézni.')}</Text>
                     )}
-                  </View>
+                  </GlassCard>
                 ) : (
                   <View onLayout={(e) => { editWrapY.current = e.nativeEvent.layout.y; }}>
                     {isMd && <MdToolbar onFmt={applyEditFormat} />}
@@ -931,7 +1216,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                       </View>
                     )}
                     {isMd && !rawView ? (
-                      <View style={styles.ghBox}>
+                      <GlassCard as={View} style={styles.ghBox}>
                         <GhReadme
                           owner={owner}
                           name={name}
@@ -943,11 +1228,11 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                           ctx={ctx}
                           scrollRef={scrollRef}
                         />
-                      </View>
+                      </GlassCard>
                     ) : isMd ? (
-                      <View style={styles.fileBox}>
+                      <GlassCard as={View} style={styles.fileBox}>
                         <Text style={styles.fileText} selectable>{file.text}</Text>
-                      </View>
+                      </GlassCard>
                     ) : (
                       !!file.text && (
                         <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} style={styles.fileBox}>
@@ -971,13 +1256,14 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                     latest={latestRel}
                     onAll={() => setRelView({ all: true })}
                     onOpen={openRelFromBox}
+                    style={styles.relGap}
                   />
                 )}
                 {!path && !filesView && (
                   <View>
                     <View style={styles.relPair}>
                       {(!info || info.has_issues !== false) && (
-                        <Btn style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('issue')}>
+                        <GlassCard as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('issue')}>
                           <Ionicons name="alert-circle-outline" size={17} color={ic('alert-circle-outline')} />
                           <Text style={sharedStyles.relTitle} numberOfLines={1}>Issues</Text>
                           {cnt.issue != null && (
@@ -985,9 +1271,9 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                               <Text style={sharedStyles.relCountText}>{cnt.issue}</Text>
                             </View>
                           )}
-                        </Btn>
+                        </GlassCard>
                       )}
-                      <Btn style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('pr')}>
+                      <GlassCard as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('pr')}>
                         <Ionicons name="git-pull-request-outline" size={17} color={ic('git-pull-request-outline')} />
                         <Text style={sharedStyles.relTitle} numberOfLines={1}>Pull requests</Text>
                         {cnt.pr != null && (
@@ -995,32 +1281,33 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                             <Text style={sharedStyles.relCountText}>{cnt.pr}</Text>
                           </View>
                         )}
-                      </Btn>
+                      </GlassCard>
                     </View>
                   </View>
                 )}
                 {entries.length > 0 &&
                   (() => {
                     const limited = !path && !filesView;
+                    if (!limited) return <FileRows entries={entries} limit={0} onOpen={openEntry} onMore={canPush ? openFileMenu : null} busyPath={busyPath} />;
+                    // Egyetlen doboz: a fejléc és az első fájlok egy kerettel, a kettő között csak egy vonal (mint a Kiadásoknál).
                     return (
-                      <>
-                        {limited && (
-                          <Btn style={[sharedStyles.relBox, sharedStyles.relHead, styles.filesHead]} onPress={openFilesView}>
-                            <Text style={sharedStyles.relTitle}>{tr('Fájlok')}</Text>
-                            <View style={sharedStyles.relCount}>
-                              <Text style={sharedStyles.relCountText}>{entries.length}</Text>
-                            </View>
-                            <View style={{ flex: 1 }} />
-                            <Ionicons name="chevron-forward" size={16} color={C.muted} />
-                          </Btn>
-                        )}
-                        <FileRows entries={entries} limit={limited ? FILES_PREVIEW : 0} onOpen={openEntry} />
-                      </>
+                      <GlassCard as={View} style={sharedStyles.relBox}>
+                        <Btn style={sharedStyles.relHead} onPress={openFilesView}>
+                          <Text style={sharedStyles.relTitle}>{tr('Fájlok')}</Text>
+                          <View style={sharedStyles.relCount}>
+                            <Text style={sharedStyles.relCountText}>{entries.length}</Text>
+                          </View>
+                          <View style={{ flex: 1 }} />
+                          <Ionicons name="chevron-forward" size={16} color={C.muted} />
+                        </Btn>
+                        <View style={styles.filesDivider} />
+                        <FileRows entries={entries} limit={FILES_PREVIEW} onOpen={openEntry} onMore={canPush ? openFileMenu : null} busyPath={busyPath} bare />
+                      </GlassCard>
                     );
                   })()}
                 {!loading && entries.length === 0 && <Text style={sharedStyles.repoNote}>{tr('Ez a mappa üres.')}</Text>}
                 {!!readme && !path && !filesView && (
-                  <View style={styles.ghBox}>
+                  <GlassCard as={View} style={styles.ghBox}>
                     <Btn style={styles.ghHead} onPress={() => openReadme(false)}>
                       <Ionicons name="book-outline" size={16} color={ic('book-outline')} />
                       <Text style={styles.ghHeadText} numberOfLines={1}>{readme.name}</Text>
@@ -1042,14 +1329,35 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                       ctx={ctx}
                       scrollRef={scrollRef}
                     />
-                  </View>
+                  </GlassCard>
                 )}
               </View>
             )}
           </PullScroll>
         </View>
+        {settingsOpen && (
+          <RepoSettingsScreen
+            repo={{ owner, name, desc: (info && info.description) || '', isPrivate: !!(info && info.private) }}
+            token={token}
+            onClose={() => setSettingsOpen(false)}
+            onSaved={(old, upd) => {
+              if (onRepoSaved) onRepoSaved(old, upd);
+              refreshSoon();
+              // Átnevezés után a megnyitott repó címe elavult, ezért bezárjuk; egyébként frissítjük az adatokat.
+              if (upd.name !== old.name) onClose();
+              else refreshRepo();
+            }}
+            onDeleted={(old) => {
+              if (onRepoDeleted) onRepoDeleted(old);
+              onClose();
+            }}
+          />
+        )}
         {menuOpen && <AddMenu anchor={menuAnchor} onClose={() => setMenuOpen(false)} onPick={pickKind} canPush={canPush} />}
+        {!!fileMenu && <FileMenu anchor={fileMenu.anchor} onClose={() => setFileMenu(null)} onPick={pickFileAction} />}
+        {!!moving && <MoveDialog path={moving.path} onClose={() => setMoving(null)} onSubmit={(to) => confirmMove(moving, to)} />}
         {starsOpen && <ProfileListScreen kind="stargazers" repo={{ owner, name }} onClose={() => setStarsOpen(false)} />}
+        {forksOpen && <ProfileListScreen kind="forks" repo={{ owner, name }} onClose={() => setForksOpen(false)} />}
         {ownerOpen && (
           <OwnerScreen
             login={owner}
@@ -1072,6 +1380,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
             onDone={(res) => {
               setComposer(null);
               loadCounts();
+              refreshSoon();
               if (res && res.number) setThread({ number: res.number });
             }}
           />
@@ -1082,7 +1391,10 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
             target={{ owner, name, number: thread.number }}
             token={token}
             onClose={() => setThread(null)}
-            onChanged={loadCounts}
+            onChanged={() => {
+              loadCounts();
+              refreshSoon([1500, 5000]);
+            }}
           />
         )}
         {!!listView && (
@@ -1120,15 +1432,18 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
           />
         )}
       </View>
+      </GhNavContext.Provider>
     </Modal>
   );
 }
 
 // A fájllista sorai külön, memoizált komponensben: a képernyő többi állapota (szerkesztő, görgetés, számlálók) nem rajzolja újra.
-const FileRows = React.memo(function FileRows({ entries, limit, onOpen }) {
+const FileRows = React.memo(function FileRows({ entries, limit, onOpen, onMore, busyPath, bare }) {
   const shown = limit ? entries.slice(0, limit) : entries;
+  // "bare": már egy kártyán belül van, nem kap saját keretet.
+  const Box = bare ? View : GlassCard;
   return (
-    <View style={sharedStyles.fileList}>
+    <Box style={bare ? undefined : sharedStyles.fileList}>
       {shown.map((en, i) => {
         const dirE = en.type === 'dir';
         const icon = dirE ? 'folder-outline' : IMG_EXT.test(en.name) ? 'image-outline' : 'document-text-outline';
@@ -1141,14 +1456,117 @@ const FileRows = React.memo(function FileRows({ entries, limit, onOpen }) {
             <Ionicons name={icon} size={19} color={ic(icon)} />
             <Text style={sharedStyles.fileName} numberOfLines={1}>{en.name}</Text>
             {dirE && <Ionicons name="chevron-forward" size={16} color={C.muted} />}
+            {en.type === 'file' && !!onMore && <FileMore entry={en} busy={busyPath === en.path} disabled={!!busyPath} onMore={onMore} />}
           </Btn>
         );
       })}
-    </View>
+    </Box>
   );
 });
 
+// A fájlsor végén lévő ⋯ gomb (csak írási joggal látszik).
+function FileMore({ entry, busy, disabled, onMore }) {
+  const ref = useRef(null);
+  const open = () => {
+    if (ref.current) ref.current.measureInWindow((x, y, w, h) => onMore(entry, { x, y, w, h }));
+  };
+  return (
+    <View ref={ref} collapsable={false} style={styles.fileMoreWrap}>
+      {busy ? (
+        <ActivityIndicator size="small" color={C.muted} />
+      ) : (
+        <Btn style={styles.fileMore} onPress={open} disabled={disabled} hitSlop={8} accessibilityLabel={T2('Fájlműveletek', 'File actions')}>
+          <Ionicons name="ellipsis-horizontal" size={18} color={C.muted} />
+        </Btn>
+      )}
+    </View>
+  );
+}
+
+// A kinyíló ágak-panel: a statisztika-kapszula alsó része.
+// A magasság a tartalom mért méretére nyílik/zárul (a lista betöltődésekor is simán nő), a sorok egymás után úsznak be.
+function BranchPanel({ open, prog, onClosed, list, loading, err, defaultBranch, owner, name, onRetry }) {
+  const [h, setH] = useState(0);
+  const height = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const a = Animated.timing(height, {
+      toValue: open ? h : 0,
+      duration: open ? 400 : 240,
+      easing: open ? Easing.bezier(0.22, 1, 0.36, 1) : Easing.bezier(0.4, 0, 0.2, 1),
+      useNativeDriver: false,
+    });
+    a.start(({ finished }) => {
+      if (finished && !open) onClosed();
+    });
+    return () => a.stop();
+  }, [open, h]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const treeUrl = (b) => `https://github.com/${owner}/${name}/tree/${b.split('/').map(encodeURIComponent).join('/')}`;
+  const stagger = (i) => {
+    const d = Math.min(i, 8) * 0.05;
+    const range = { inputRange: [d, d + 0.5], extrapolate: 'clamp' };
+    return {
+      opacity: prog.interpolate({ ...range, outputRange: [0, 1] }),
+      transform: [{ translateX: prog.interpolate({ ...range, outputRange: [-12, 0] }) }],
+    };
+  };
+
+  return (
+    <Animated.View style={{ height, overflow: 'hidden' }}>
+      <Animated.View
+        onLayout={(e) => setH(Math.ceil(e.nativeEvent.layout.height))}
+        style={[
+          styles.brPanel,
+          {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: 0,
+            opacity: prog.interpolate({ inputRange: [0, 0.3], outputRange: [0, 1], extrapolate: 'clamp' }),
+            transform: [{ translateY: prog.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }],
+          },
+        ]}
+      >
+        {loading && !list && <ActivityIndicator size="small" color={C.muted} style={{ marginVertical: 14 }} />}
+        {!!err && !list && (
+          <Btn style={styles.brRow} onPress={onRetry}>
+            <Text style={[styles.brName, { color: C.muted }]} numberOfLines={2}>{tr(err)}</Text>
+            <Text style={styles.brTag}>{T2('Újra', 'Retry')}</Text>
+          </Btn>
+        )}
+        {!!list && list.length === 0 && (
+          <View style={styles.brRow}>
+            <Text style={[styles.brName, { color: C.muted }]}>{tr('Nincs találat.')}</Text>
+          </View>
+        )}
+        {!!list && list.length > 0 && (
+          <ScrollView style={styles.brScroll} nestedScrollEnabled showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            {list.map((b, i) => (
+              <Animated.View key={b.name} style={stagger(i)}>
+                <Btn style={styles.brRow} onPress={() => openExternal(treeUrl(b.name))} activeOpacity={0.55}>
+                  <Ionicons name="git-branch-outline" size={14} color={ic('git-branch-outline')} />
+                  <Text style={styles.brName} numberOfLines={1}>{b.name}</Text>
+                  {b.name === defaultBranch && <Text style={styles.brTag}>{T2('alapértelmezett', 'default')}</Text>}
+                  {b.isProtected && <Ionicons name="lock-closed-outline" size={13} color={ic('lock-closed-outline')} />}
+                </Btn>
+              </Animated.View>
+            ))}
+            {list.length >= 100 && (
+              <Btn style={styles.brRow} onPress={() => openExternal(`https://github.com/${owner}/${name}/branches`)} activeOpacity={0.55}>
+                <Text style={[styles.brName, { color: C.muted }]}>{T2('Az összes ág GitHubon…', 'All branches on GitHub…')}</Text>
+                <Ionicons name="open-outline" size={13} color={C.muted} />
+              </Btn>
+            )}
+          </ScrollView>
+        )}
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
 const styles = themedStyles(() => ({
+  fileMoreWrap: { width: 36, height: 28, marginVertical: -5, marginRight: -8, alignItems: 'center', justifyContent: 'center' },
+  fileMore: { width: 36, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: 14 },
   repoStarBtn: { marginLeft: 8, minWidth: 120, justifyContent: 'center', flexShrink: 0 },
   repoOwnerLink: { color: C.blue, fontSize: 14, fontWeight: '700', flexShrink: 1 },
   repoInfo: {
@@ -1161,10 +1579,31 @@ const styles = themedStyles(() => ({
   },
   repoVis: { color: C.soft, fontSize: 13, fontWeight: '600', marginLeft: 6 },
   repoDesc: { color: C.soft, fontSize: 14, lineHeight: 20, marginTop: 10 },
-  repoStats: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 14 },
+  // A statisztika-kapszula szinte tapad a nagy kapszula szélére: a 16-os belső margóból 13-at "visszaveszünk", így csak 3 px marad.
+  repoStats: { flexDirection: 'row', alignItems: 'center', marginTop: 14, marginHorizontal: -13, marginBottom: -13 },
   repoStat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  repoCapsule: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: C.gray,
+    backgroundColor: C.card,
+    borderRadius: 15,
+  },
+  repoCapsuleRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 2 },
+  brPanel: { borderTopWidth: 1, borderColor: C.gray },
+  brScroll: { maxHeight: 220 },
+  brRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
+  brName: { flex: 1, color: C.text, fontSize: 13, fontWeight: '600' },
+  brTag: { color: C.muted, fontSize: 11, fontWeight: '700' },
+  repoSeg: { flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 7 },
+  repoSegSm: { flexGrow: 0, flexShrink: 0 },
+  repoSegNum: { color: C.text, fontSize: 13, fontWeight: '600', flexShrink: 1, textAlign: 'center' },
+  repoSegSep: { width: 1, height: 14, backgroundColor: C.gray },
   repoStatText: { color: C.text, fontSize: 13, fontWeight: '600' },
-  filesHead: { marginBottom: 8 },
+  // A fejléc és a fájlsorok közti elválasztó; Material 3-ban (keret nélkül) behúzott vonal, mint a kiadásoknál.
+  filesDivider: { height: 1, backgroundColor: noBorders() ? C.mdBorder : C.gray, marginHorizontal: noBorders() ? 14 : 0 },
+  // A kiadások és az issue/PR sor, valamint az issue/PR sor és a fájlok közti térköz egyforma (8).
+  relGap: { marginBottom: 8 },
   relPair: { flexDirection: 'row', gap: 8, marginBottom: 8 },
   relHalf: { flex: 1, minWidth: 0, marginBottom: 0, paddingHorizontal: 10, gap: 6 },
   fileBox: { backgroundColor: C.card, borderRadius: 14, padding: 14 },

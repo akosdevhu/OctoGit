@@ -10,10 +10,13 @@ import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { fmt } from '../utils/format';
 import { themedStyles } from '../theme/theme';
+import { useGo } from '../navigation/ghNav';
+import { GlassCard } from './glass/GlassCard';
 
 export function RepoCard({ repo, onPress, flush }) {
+  const go = useGo();
   return (
-    <Btn style={[sharedStyles.card, flush && { marginBottom: 0 }]} onPress={() => onPress(repo)} activeOpacity={0.8}>
+    <GlassCard as={Btn} style={[sharedStyles.card, flush && { marginBottom: 0 }]} onPress={() => onPress(repo)} activeOpacity={0.8}>
       <View style={sharedStyles.cardIcon}>
         <Ionicons
           name={repo.isPrivate ? 'lock-closed-outline' : 'book-outline'}
@@ -23,7 +26,7 @@ export function RepoCard({ repo, onPress, flush }) {
       </View>
       <View style={{ flex: 1 }}>
         <View style={sharedStyles.rowCenter}>
-          <Text style={sharedStyles.cardOwner} numberOfLines={1}>{repo.owner}</Text>
+          <Text style={sharedStyles.cardOwner} numberOfLines={1} onPress={go.user(repo.owner)}>{repo.owner}</Text>
           {!!repo.isPrivate && (
             <View style={sharedStyles.tinyPill}>
               <Text style={sharedStyles.tinyPillText}>{tr('Privát')}</Text>
@@ -39,7 +42,7 @@ export function RepoCard({ repo, onPress, flush }) {
           <Text style={sharedStyles.metaText}>{tr(repo.updated)}</Text>
         </View>
       </View>
-    </Btn>
+    </GlassCard>
   );
 }
 

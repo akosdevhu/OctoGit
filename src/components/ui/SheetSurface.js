@@ -1,8 +1,10 @@
+import { LiquidShine, LiquidPanel, PANEL_GLASS } from '../glass/LiquidShine';
+import { GlassPortal, useGlassStage } from '../glass/GlassLayer';
 import React from 'react';
 import { Animated, Easing, Keyboard, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GlassSheen } from '../glass/GlassSheen';
 import { sharedStyles } from '../../styles/shared';
-import { useDepth } from '../../theme/theme';
+import { useDepth, partKit, SH } from '../../theme/theme';
 
 // Mélységhatású árnyék a lapok (bottom sheet) fölött.
 const SHEET_DEPTH = {
@@ -27,15 +29,35 @@ export function SheetSurface({ style, children, ...rest }) {
   const depthOn = useDepth('sheet');
   const full = React.useContext(KeyboardContext) > 0;
   // A lap színe: felfelé húzáskor (gumiszerű elhúzás) a lap alatt ezzel a színnel folytatódik a felület, így nem látszik ki a háttér.
-  const bg = StyleSheet.flatten(sharedStyles.sheet).backgroundColor;
+  const liquid = partKit('sheet') === 'liquidglass';
+  // Android 13+ és Liquid Glass lap: ugyanaz az üveg, mint az alsó sáv kapszulája.
+  const glass = liquid && PANEL_GLASS;
+  const bg = liquid ? 'rgba(24,24,24,0.93)' : StyleSheet.flatten(sharedStyles.sheet).backgroundColor;
   return (
-    <Animated.View style={[sharedStyles.sheet, depthOn && SHEET_DEPTH, full && { flex: 1, paddingBottom: 14 }, style]} {...rest}>
-      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: -300, height: 300, backgroundColor: bg }} />
-      {depthOn && <GlassSheen r={24} k={0.7} part="sheet" flatBottom inset={{ t: 1, l: 0, r: 0, b: 0 }} />}
+    <Animated.View
+      style={[
+        sharedStyles.sheet,
+        depthOn && SHEET_DEPTH,
+        full && { flex: 1, paddingBottom: 14 },
+        style,
+        liquid && { backgroundColor: bg, elevation: 0, shadowOpacity: 0 },
+        glass && GLASS_SHEET,
+      ]}
+      {...rest}
+    >
+      {glass ? (
+        <LiquidPanel r={SH.sheet} bleed={300} />
+      ) : (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: -300, height: 300, backgroundColor: bg }} />
+      )}
+      {!glass && depthOn && <GlassSheen r={24} k={0.7} part="sheet" flatBottom inset={{ t: 1, l: 0, r: 0, b: 0 }} />}
+      {!glass && liquid && <LiquidShine r={24} />}
       {children}
     </Animated.View>
   );
 }
+
+const GLASS_SHEET = { backgroundColor: 'transparent', borderWidth: 0, borderTopWidth: 0 };
 
 // A lap fölötti, kattintható sötét rész: billentyűzetnél csak a státuszsáv alatti sáv marad.
 export function SheetBackdrop({ onPress }) {
@@ -73,17 +95,30 @@ export function SheetScroll({ chrome = 190, style, children, ...rest }) {
 export function KeyboardLift({ children, style }) {
   const lift = React.useRef(new Animated.Value(0)).current;
   const [kb, setKb] = React.useState(0);
+  // Ha a rendszer már összenyomta az ablakot a billentyűzet miatt, annyival kevesebbet emelünk.
+  const [shrink, setShrink] = React.useState(0);
+  const baseH = React.useRef(0);
+  const kbRef = React.useRef(0);
+  kbRef.current = kb;
+  const onLayout = (e) => {
+    const h = e.nativeEvent.layout.height;
+    if (!kbRef.current) baseH.current = h;
+    setShrink(kbRef.current ? Math.max(0, baseH.current - h) : 0);
+  };
+  const dur = React.useRef(180);
+  React.useEffect(() => {
+    Animated.timing(lift, { toValue: Math.max(0, kb - shrink), duration: dur.current, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  }, [kb, shrink, lift]);
   React.useEffect(() => {
     const ios = Platform.OS === 'ios';
-    const go = (to, dur) => Animated.timing(lift, { toValue: to, duration: dur, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
     const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => {
-      const h = e.endCoordinates ? e.endCoordinates.height : 0;
-      setKb(h);
-      go(h, e.duration || 180);
+      dur.current = e.duration || 180;
+      setKb(e.endCoordinates ? e.endCoordinates.height : 0);
     });
     const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', (e) => {
+      dur.current = (e && e.duration) || 150;
       setKb(0);
-      go(0, (e && e.duration) || 150);
+      setShrink(0);
     });
     return () => {
       show.remove();
@@ -92,7 +127,7 @@ export function KeyboardLift({ children, style }) {
   }, [lift]);
   return (
     <KeyboardContext.Provider value={kb}>
-      <Animated.View style={[{ flex: 1, paddingBottom: lift }, style]}>{children}</Animated.View>
+      <Animated.View onLayout={onLayout} style={[{ flex: 1, paddingBottom: lift }, style]}>{children}</Animated.View>
     </KeyboardContext.Provider>
   );
 }
@@ -131,12 +166,20 @@ export function SheetModal({ visible, onClose, drag, children }) {
   // A két natív érték szorzata egyszer jön létre (nem minden rendernél), hogy ne épüljön újra a natív animációs gráf.
   const dim = React.useMemo(() => (drag && drag.dim ? Animated.multiply(p, drag.dim) : p), [p, drag && drag.dim]);
   const enterY = React.useMemo(() => p.interpolate({ inputRange: [0, 1], outputRange: [H, 0] }), [p, H]);
+  const stage = useGlassStage();
+  const content = (
+    <View style={{ flex: 1 }} onStartShouldSetResponder={() => true} onLayout={enter}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: SCRIM, opacity: dim }]} />
+      <Animated.View style={{ flex: 1, transform: [{ translateY: enterY }] }}>{children}</Animated.View>
+    </View>
+  );
+  // Liquid Glass lapnál nem külön ablak, hanem a saját ablak felső rétege, hogy az üveg lássa a hátteret.
+  if (stage && partKit('sheet') === 'liquidglass') {
+    return mounted ? <GlassPortal onBack={onClose}>{content}</GlassPortal> : null;
+  }
   return (
     <Modal visible={mounted} transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
-      <View style={{ flex: 1 }} onStartShouldSetResponder={() => true} onLayout={enter}>
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: SCRIM, opacity: dim }]} />
-        <Animated.View style={{ flex: 1, transform: [{ translateY: enterY }] }}>{children}</Animated.View>
-      </View>
+      {content}
     </Modal>
   );
 }

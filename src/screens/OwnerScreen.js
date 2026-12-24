@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, Modal, ActivityIndicator, Linking } from 'react-native';
+import { View, Text, ActivityIndicator, Linking } from 'react-native';
+import { AppModal as Modal } from '../components/glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { RepoCard } from '../components/RepoCard';
 import { Btn } from '../components/ui/Btn';
@@ -16,6 +17,10 @@ import { fmt, fmtDate } from '../utils/format';
 import { openExternal } from '../utils/links';
 import { themedStyles } from '../theme/theme';
 import { NetImage } from '../components/ui/NetImage';
+import { GhHost } from '../navigation/ghNav';
+import { Wallpaper } from '../components/Wallpaper';
+import { GlassCard } from '../components/glass/GlassCard';
+import { BounceScroll } from '../components/glass/BounceScroll';
 
 const RepoScreen = lazyScreen(() => require('./RepoScreen').RepoScreen);
 const ProfileListScreen = lazyScreen(() => require('./ProfileListScreen').ProfileListScreen);
@@ -111,7 +116,9 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
 
   return (
     <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <GhHost self={login}>
       <View style={sharedStyles.repoWrap}>
+        <Wallpaper />
         <View style={sharedStyles.repoHead}>
           <Btn style={sharedStyles.roundBtn} onPress={onClose}>
             <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
@@ -127,7 +134,7 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
           </Btn>
         </View>
 
-        <ScrollView contentContainerStyle={sharedStyles.repoBody} showsVerticalScrollIndicator={false}>
+        <BounceScroll contentContainerStyle={sharedStyles.repoBody} showsVerticalScrollIndicator={false}>
           {loading && <ActivityIndicator color={C.muted} style={{ marginVertical: 24 }} />}
           {!!error && <EmptyText>{error}</EmptyText>}
 
@@ -170,10 +177,10 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
                   { n: fmt(user.followers || 0), l: 'Követő', k: 'followers' },
                   ...(user.type === 'Organization' ? [] : [{ n: fmt(user.following || 0), l: 'Követett', k: 'following' }]),
                 ].map((st) => (
-                  <Btn key={st.l} style={sharedStyles.statBox} activeOpacity={0.6} onPress={() => setStatList(st.k)}>
+                  <GlassCard as={Btn} key={st.l} style={sharedStyles.statBox} activeOpacity={0.6} onPress={() => setStatList(st.k)}>
                     <Text style={sharedStyles.statNum}>{st.n}</Text>
                     <Text style={sharedStyles.statLabel}>{tr(st.l)}</Text>
-                  </Btn>
+                  </GlassCard>
                 ))}
               </View>
 
@@ -195,7 +202,7 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
               )}
             </View>
           )}
-        </ScrollView>
+        </BounceScroll>
       </View>
       {!!statList && !!user && <ProfileListScreen kind={statList} user={user} onClose={() => setStatList(null)} />}
       {!!open && (
@@ -208,6 +215,7 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
           onClose={() => setOpen(null)}
         />
       )}
+      </GhHost>
     </Modal>
   );
 }

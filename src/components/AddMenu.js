@@ -1,11 +1,13 @@
+import { LiquidPanel, PANEL_GLASS } from './glass/LiquidShine';
+import { GlassPortal, useGlassStage } from './glass/GlassLayer';
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Modal, Pressable, Animated, Easing } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Animated, Easing, BackHandler } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from './ui/Btn';
 import { tr } from '../i18n/index';
 import { C, SH } from '../theme/colors';
 import { ic } from '../theme/icons';
-import { isM3, themedStyles, W } from '../theme/theme';
+import { isM3, themedStyles, W, partKit } from '../theme/theme';
 
 const MENU_W = 264;
 const ICON_BOX = 26;
@@ -27,6 +29,16 @@ function useMenuIn() {
 
 export function AddMenu({ anchor, onClose, onPick, canPush }) {
   const p = useMenuIn();
+  const stage = useGlassStage();
+  const liquid = partKit('dialog') === 'liquidglass';
+  // Nem Modal, hanem az ablak saját rétege, így az üveg látja és elmossa a mögötte lévő tartalmat.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [onClose]);
   const caps = [];
   if (canPush) {
     caps.push([
@@ -51,13 +63,14 @@ export function AddMenu({ anchor, onClose, onPick, canPush }) {
     ],
   };
 
-  return (
-    <Modal transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+  const menu = (
+    <View style={[StyleSheet.absoluteFill, styles.layer]}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: p }]} pointerEvents="none" />
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       <Animated.View style={[styles.addMenuWrap, { top, right: 14 }, enter]}>
         {caps.map((items, ci) => (
-          <View key={ci} style={styles.addMenu}>
+          <View key={ci} style={[styles.addMenu, liquid && GLASS_PANEL]}>
+            {liquid && <LiquidPanel r={SH.menu + 4} />}
             {items.map((it, i) => {
               const tint = ic(it.icon);
               return (
@@ -77,13 +90,24 @@ export function AddMenu({ anchor, onClose, onPick, canPush }) {
           </View>
         ))}
       </Animated.View>
-    </Modal>
+    </View>
   );
+  return liquid && stage ? <GlassPortal onBack={onClose}>{menu}</GlassPortal> : menu;
 }
+
+// Üveges panel: Android 13+ alatt maga az üveg a háttér, régebbin áttetsző sötét felület.
+const GLASS_PANEL = {
+  backgroundColor: PANEL_GLASS ? 'transparent' : 'rgba(34,34,34,0.86)',
+  borderWidth: 0,
+  elevation: 0,
+  shadowOpacity: 0,
+  ...(PANEL_GLASS ? { overflow: 'visible' } : null),
+};
 
 const styles = themedStyles(() => {
   const M3 = isM3('dialog');
   return {
+    layer: { zIndex: 50, elevation: 50 },
     scrim: { backgroundColor: 'rgba(0,0,0,0.38)' },
     addMenuWrap: { position: 'absolute', width: MENU_W, gap: 10 },
     addMenu: {

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
-import { View, Text, ScrollView, Modal, Pressable, Animated, Image, Easing } from 'react-native';
+import { View, Text, ScrollView, Pressable, Animated, Image, Easing } from 'react-native';
+import { AppModal as Modal } from '../components/glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { OCTO_SPRITE } from '../assets';
 import { Btn } from '../components/ui/Btn';

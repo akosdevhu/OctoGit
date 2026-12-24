@@ -166,6 +166,12 @@ export function demoRoute(method, path, body, raw) {
       else DEMO_DB.files.push(nf);
       return { content: { name: p.split('/').pop(), path: p, sha: nf.sha }, commit: { sha: `demo-commit-${DEMO_DB.seq}` } };
     }
+    if (method === 'DELETE') {
+      if (!f) throw demoErr(404);
+      if (body.sha !== f.sha) throw demoErr(409);
+      DEMO_DB.files = DEMO_DB.files.filter((x) => x !== f);
+      return { commit: { sha: `demo-commit-${++DEMO_DB.seq}` } };
+    }
     return undefined;
   }
 

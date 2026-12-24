@@ -1,9 +1,10 @@
+import { LiquidShine } from '../glass/LiquidShine';
 import React, { useRef, useEffect } from 'react';
 import { View, Platform, Animated, Easing, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { GlassSheen } from '../glass/GlassSheen';
 import { C, GLASS } from '../../theme/colors';
-import { CLASSIC_SQ, noBorders, themedStyles, useDepth } from '../../theme/theme';
+import { CLASSIC_SQ, noBorders, themedStyles, useDepth, partKit } from '../../theme/theme';
 
 const SW_W = 62;
 
@@ -111,6 +112,7 @@ function ClassicSwitch({ value, onValueChange, disabled }) {
           style={[styles.swThumb, depthOn && GLASS, { width: size, height: size, borderRadius: radius }]}
         >
           <GlassSheen r={SW_THUMB_R} k={0.6} part="switch" />
+          {partKit('switch') === 'liquidglass' && <LiquidShine r={SW_THUMB_R} />}
           <Animated.View style={[styles.swMark, { opacity: clamped }]}>
             <View style={[styles.swCheck, { borderColor: ON }]} />
           </Animated.View>

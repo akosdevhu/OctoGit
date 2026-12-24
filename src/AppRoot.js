@@ -2,9 +2,12 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { View, Text, StatusBar, Platform, Pressable, AppState } from 'react-native';
 import { ensureFreshToken, onTokenRefreshed, signOut, setLogoutReason, popLogoutReason } from '../auth';
 import { appAlert, AppAlertHost } from './components/AppAlert';
+import { GlassStage } from './components/glass/GlassLayer';
 import { BootLoader } from './components/BootLoader';
 import { applyCurLang, CUR_LANG, deviceLang, LangContext } from './i18n/index';
 import { MainApp } from './navigation/MainApp';
+import { clearHttpCache } from './services/httpCache';
+import { clearSnapshot } from './storage/snapshot';
 import { LoginScreen } from './screens/LoginScreen';
 import { loadLangPref, saveLangPref } from './storage/prefs';
 import { sharedStyles } from './styles/shared';
@@ -81,6 +84,9 @@ export function AppRoot() {
 
   const handleLogout = useCallback(async () => {
     await signOut();
+    // A másik fiók adata (gyorsítótár, mentett kezdőadat) nem szivároghat át.
+    clearHttpCache();
+    clearSnapshot();
     setToken(null);
     setStatus('out');
   }, []);
@@ -125,7 +131,7 @@ export function AppRoot() {
   }
   return (
     <LangContext.Provider value={langValue}>
-      {screen}
+      <GlassStage>{screen}</GlassStage>
       <AppAlertHost />
     </LangContext.Provider>
   );

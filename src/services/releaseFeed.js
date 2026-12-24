@@ -40,6 +40,10 @@ function releaseImage(md) {
 export async function fetchReleaseFeed(token, starredNames) {
   const src = new Map();
   (await frequentRepos()).forEach((k) => src.set(k, 'frequent'));
+  // A csillagozott előbb kap címkét, mint a figyelt: a GitHub sok repót magától figyeltté tesz, ezért a "Figyelt" címke félrevezető lenne.
+  (starredNames || []).forEach((k) => {
+    if (!src.has(k)) src.set(k, 'starred');
+  });
   try {
     const watched = await ghGetAll('/user/subscriptions', token, 2);
     watched.forEach((r) => {
@@ -48,9 +52,6 @@ export async function fetchReleaseFeed(token, starredNames) {
   } catch (e) {
     if (e && e.status === 401) throw e;
   }
-  (starredNames || []).forEach((k) => {
-    if (!src.has(k)) src.set(k, 'starred');
-  });
   const keys = Array.from(src.keys()).slice(0, REL_REPO_CAP);
   if (!keys.length) return [];
 

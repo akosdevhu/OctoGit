@@ -13,6 +13,7 @@ import { C, SQ } from '../theme/colors';
 import { appVersion, OTA_ENABLED } from '../utils/appInfo';
 import { fmtDate } from '../utils/format';
 import { themedStyles } from '../theme/theme';
+import { GlassCard } from '../components/glass/GlassCard';
 
 export function UpdateScreen({ visible, onClose, update, checking, checkedAt, onCheck, onInstall, onOpenRelease }) {
   useLang();
@@ -115,7 +116,7 @@ export function UpdateScreen({ visible, onClose, update, checking, checkedAt, on
       {isOta && (
         <View style={sharedStyles.setGroupWrap}>
           <Text style={sharedStyles.setGroupTitle}>{T2('Változások', "What's new")}</Text>
-          <View style={[sharedStyles.setGroup, { paddingHorizontal: 14, paddingVertical: 12 }]}>
+          <GlassCard as={View} style={[sharedStyles.setGroup, { paddingHorizontal: 14, paddingVertical: 12 }]}>
             {lines.length > 0 ? (
               lines.map((l, i) => (
                 <View key={i} style={styles.updLine}>
@@ -128,7 +129,7 @@ export function UpdateScreen({ visible, onClose, update, checking, checkedAt, on
                 {T2('Ehhez a frissítéshez nincs megadva változásnapló.', 'No changelog was provided for this update.')}
               </Text>
             )}
-          </View>
+          </GlassCard>
         </View>
       )}
 

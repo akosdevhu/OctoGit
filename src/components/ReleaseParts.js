@@ -11,6 +11,8 @@ import { fmt, fmtDate, fmtSize } from '../utils/format';
 import { openExternal } from '../utils/links';
 import { encPath } from '../utils/path';
 import { noBorders, themedStyles } from '../theme/theme';
+import { useGo } from '../navigation/ghNav';
+import { GlassCard } from './glass/GlassCard';
 
 function RelBadges({ r, latest }) {
   return (
@@ -34,12 +36,13 @@ function RelBadges({ r, latest }) {
   );
 }
 
-const relMetaText = (r) =>
-  [r.tag_name, fmtDate(r.published_at || r.created_at), r.author && r.author.login].filter(Boolean).join('  ·  ');
+const relMetaText = (r) => [r.tag_name, fmtDate(r.published_at || r.created_at)].filter(Boolean).join('  ·  ');
 
 const relDownloads = (r) => (r.assets || []).reduce((s, a) => s + (a.download_count || 0), 0);
 
 export function ReleaseRow({ r, latest, first, open, onPress }) {
+  const go = useGo();
+  const author = r.author && r.author.login;
   return (
     <Btn style={[styles.relRow, !first && styles.relRowTop]} onPress={onPress}>
       <View style={{ flex: 1 }}>
@@ -48,7 +51,15 @@ export function ReleaseRow({ r, latest, first, open, onPress }) {
           <RelBadges r={r} latest={latest} />
         </View>
         <View style={styles.relMetaRow}>
-          <Text style={[styles.relMeta, { marginTop: 0, flexShrink: 1 }]} numberOfLines={1}>{relMetaText(r)}</Text>
+          <Text style={[styles.relMeta, { marginTop: 0, flexShrink: 1 }]} numberOfLines={1}>
+            {relMetaText(r)}
+            {!!author && (
+              <>
+                {'  ·  '}
+                <Text onPress={go.user(author)}>{author}</Text>
+              </>
+            )}
+          </Text>
           <View style={styles.relDl}>
             <Ionicons name="download-outline" size={13} color={C.muted} />
             <Text style={styles.relDlText}>{fmt(relDownloads(r))}</Text>
@@ -60,10 +71,10 @@ export function ReleaseRow({ r, latest, first, open, onPress }) {
   );
 }
 
-export function ReleasesBox({ releases, latest, onAll, onOpen }) {
+export function ReleasesBox({ releases, latest, onAll, onOpen, style }) {
   const cur = latest || releases[0];
   return (
-    <View style={sharedStyles.relBox}>
+    <GlassCard as={View} style={[sharedStyles.relBox, style]}>
       <Btn style={sharedStyles.relHead} onPress={onAll}>
         <Ionicons name="pricetag-outline" size={17} color={ic('pricetag-outline')} />
         <Text style={sharedStyles.relTitle}>{tr('Kiadások')}</Text>
@@ -75,7 +86,7 @@ export function ReleasesBox({ releases, latest, onAll, onOpen }) {
       </Btn>
       {!!cur && noBorders() && <View style={styles.relDivider} />}
       {!!cur && <ReleaseRow r={cur} latest={!!latest && latest.id === cur.id} first={false} onPress={() => onOpen(cur.id)} />}
-    </View>
+    </GlassCard>
   );
 }
 

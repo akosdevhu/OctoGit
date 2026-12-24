@@ -11,10 +11,14 @@ import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { fmt } from '../utils/format';
 import { themedStyles } from '../theme/theme';
+import { useGo } from '../navigation/ghNav';
+import { GlassCard } from './glass/GlassCard';
 
 function DevCard({ dev, rank, onPress }) {
+  const go = useGo();
+  const openDev = onPress ? () => onPress(dev.login) : go.user(dev.login);
   return (
-    <Btn style={sharedStyles.feedCard} onPress={onPress ? () => onPress(dev.login) : undefined} activeOpacity={0.85}>
+    <GlassCard as={Btn} style={sharedStyles.feedCard} onPress={openDev} activeOpacity={0.85}>
       <View style={sharedStyles.rowCenter}>
         <Text style={styles.devRank}>{rank}</Text>
         <GhAvatar
@@ -28,13 +32,15 @@ function DevCard({ dev, rank, onPress }) {
           <Text style={sharedStyles.devName} numberOfLines={1}>{dev.login}</Text>
           <View style={[sharedStyles.rowCenter, { marginTop: 2 }]}>
             <Ionicons name="flame-outline" size={13} color={ic('flame-outline')} />
-            <Text style={[styles.feedOwner, { marginLeft: 4 }]} numberOfLines={1}>{dev.top.name}</Text>
+            <Text style={[styles.feedOwner, { marginLeft: 4 }]} numberOfLines={1} onPress={go.repo(dev.login, dev.top.name)}>
+              {dev.top.name}
+            </Text>
           </View>
         </View>
         <MetaItem icon="star-outline" text={fmt(dev.stars)} />
       </View>
       {!!dev.top.desc && <AText style={sharedStyles.feedDesc} numberOfLines={2}>{dev.top.desc}</AText>}
-    </Btn>
+    </GlassCard>
   );
 }
 

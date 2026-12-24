@@ -1,13 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, Animated, PanResponder, Easing } from 'react-native';
 import { GlassSheen } from '../glass/GlassSheen';
+import { LiquidFill, useLiveGlass } from '../glass/LiquidFill';
 import { Btn } from './Btn';
 import { tr } from '../../i18n/index';
 import { makePillEngine } from '../../navigation/CapsuleNav';
 import { sharedStyles } from '../../styles/shared';
 import { C, GLASS } from '../../theme/colors';
 import { FLAT_SHADOW } from '../../theme/motion';
-import { isM3, noBorders, themedStyles, useDepth } from '../../theme/theme';
+import { isM3, noBorders, partKit, themedStyles, useDepth } from '../../theme/theme';
 
 // Klasszikus kit: 44 dp-s tálca 4 dp-s belső margóval, a csúszka nő érintésre.
 // Material 3: 40 dp-s körvonalas szegmentált gomb (1 dp keret), a kijelölt rész secondaryContainer, nincs növekedés.
@@ -16,7 +17,13 @@ const geoFor = (m3) => ({ pad: m3 ? 0 : 4, h: m3 ? 38 : 36, grow: m3 ? 0 : 3, bo
 export const SegmentedPill = React.memo(function SegmentedPill({ options, onChange, onDrag, ctl, getInit }) {
   const depthOn = useDepth('seg');
   const m3 = isM3('seg');
-  const { pad: SEG_PAD, h: SEG_H, grow: SEG_GROW, border } = geoFor(m3);
+  const liquid = partKit('seg') === 'liquidglass';
+  const live = useLiveGlass(liquid);
+  const { pad: SEG_PAD, h: SEG_H, grow: baseGrow, border } = geoFor(m3);
+  const SEG_GROW = liquid ? 9 : baseGrow; // üvegnél lenyomva túlnő a tálcán, mint az alsó sávon
+  const hooks = useRef({ move: () => {}, rest: () => {} }).current;
+  hooks.spring = liquid ? { kF: 380, cF: 29, kS: 150, cS: 15 } : undefined; // az alsó sáv rugózása
+  const direct = useRef(false);
   const [w, setW] = useState(0);
   const n = options.length;
   const segW = Math.max(0, w - 2 * SEG_PAD - border) / n;
@@ -34,12 +41,12 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
     full: options.map(() => segW),
   };
   const engine = useRef(null);
-  if (!engine.current) engine.current = makePillEngine(pillL, pillW, squash, init, () => geo.current);
+  if (!engine.current) engine.current = makePillEngine(pillL, pillW, squash, init, () => geo.current, hooks);
   useEffect(() => () => engine.current.stop(), []);
   useEffect(() => {
     const id = tp.addListener(({ value }) => {
       cur.current = value;
-      engine.current.setTarget(value);
+      if (!direct.current) engine.current.setTarget(value);
     });
     return () => tp.removeListener(id);
   }, [tp]);
@@ -54,13 +61,18 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
     if (!ctl) return;
     ctl.current = {
       follow: (p) => {
+        direct.current = false;
         tp.stopAnimation();
         tp.setValue(p);
       },
-      goTo: (t) =>
-        Animated.timing(tp, { toValue: t, duration: 230, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start(),
+      goTo: (t) => {
+        // Üvegnél a jelölő egyből a célra rugózik; a feliratszín továbbra is a tp animációt követi.
+        direct.current = liquid;
+        if (liquid) engine.current.setTarget(t);
+        Animated.timing(tp, { toValue: t, duration: 230, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+      },
     };
-  }, [ctl, tp]);
+  }, [ctl, tp, liquid]);
   const h = useRef({});
   const drag = useRef({ base: 0, dx: 0, cur: 0 });
   h.current = { onChange, onDrag, segW, n };
@@ -75,6 +87,7 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (_, g) => {
         tp.stopAnimation();
+        direct.current = false;
         const b = cur.current;
         drag.current = { base: b, dx: g.dx, cur: b };
         animGrow(1);
@@ -93,19 +106,21 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
   return (
     <View style={styles.segWrap}>
       <View
-        style={[styles.segPill, m3 && styles.segPillM3, m3 && noBorders() && { borderWidth: 1, borderColor: 'transparent' }]}
+        style={[styles.segPill, m3 && styles.segPillM3, m3 && noBorders() && { borderWidth: 1, borderColor: 'transparent' }, liquid && styles.segClear, live && styles.segLive]}
         onLayout={(e) => setW(e.nativeEvent.layout.width)}
         {...pan.panHandlers}
         onTouchStart={() => animGrow(1)}
         onTouchEnd={() => animGrow(0)}
         onTouchCancel={() => animGrow(0)}
       >
+        {liquid && <LiquidFill r={22} live={live} />}
         {segW > 0 && (
           <Animated.View
             pointerEvents="none"
             style={[
               styles.segThumb,
               !depthOn && FLAT_SHADOW,
+              liquid && [FLAT_SHADOW, styles.segThumbGlass],
               {
                 top: Animated.add(
                   grow.interpolate({ inputRange: [0, 1], outputRange: [SEG_PAD, SEG_PAD - SEG_GROW] }),
@@ -120,7 +135,7 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
               },
             ]}
           >
-            <GlassSheen r={40} part="seg" size={{ w: Math.max(w, 480), h: SEG_H + 2 * SEG_GROW + 3, rest: SEG_H }} />
+            {!liquid && <GlassSheen r={40} part="seg" size={{ w: Math.max(w, 480), h: SEG_H + 2 * SEG_GROW + 3, rest: SEG_H }} />}
           </Animated.View>
         )}
         {options.map((o, i) => (
@@ -151,6 +166,16 @@ const styles = themedStyles(() => ({
     borderRadius: 22,
     backgroundColor: C.gray,
     padding: 4,
+  },
+  segClear: { backgroundColor: 'rgba(255,255,255,0.05)' },
+  segLive: { backgroundColor: 'transparent' },
+  // A perem sima keret: a jelölővel együtt, ugyanabban a képkockában méreteződik (a rajzolt fényperem lemaradt).
+  segThumbGlass: {
+    backgroundColor: 'rgba(255,255,255,0.09)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    borderTopColor: 'rgba(255,255,255,0.2)',
+    borderBottomColor: 'rgba(255,255,255,0.14)',
   },
   segPillM3: { height: 40, padding: 0, backgroundColor: noBorders() ? C.gray : 'transparent', borderWidth: 1, borderColor: C.mdBorder },
   segTextM3: { fontWeight: '500', fontSize: 14, letterSpacing: 0.1, color: C.soft },

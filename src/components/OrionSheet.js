@@ -11,6 +11,7 @@ import { C } from '../theme/colors';
 import { themedStyles } from '../theme/theme';
 import { fmtSize } from '../utils/format';
 import { encPath } from '../utils/path';
+import { GlassCard } from './glass/GlassCard';
 
 // Vágólap: npx expo install expo-clipboard (utána új build kell). Ha nincs a buildben, a megosztás ablak nyílik meg.
 let ClipboardLib = null;
@@ -28,6 +29,44 @@ const DEFAULT_DIR = 'screenshots';
 const IMG_RE = /\.(png|jpe?g|webp|gif)$/i;
 const ICON_RE = /^icon\.(png|jpe?g|webp)$/i;
 const CATEGORIES = ['Utility', 'Productivity', 'Development', 'Media', 'Social', 'Music', 'Browsers', 'Health', 'Gaming'];
+
+// Kategória-találgatás a repó témái (topics), neve és leírása alapján. A lap megnyitásakor ez lesz az alapérték, de bármikor átírható.
+// Egyezés esetén a téma (topic) 3, a név 2, a leírás 1 pontot ér; a legtöbb pontot kapó kategória nyer, találat nélkül Utility.
+const CATEGORY_HINTS = {
+  Gaming: ['game', 'games', 'gaming', 'puzzle', 'arcade', 'emulator', 'chess', 'sudoku', 'platformer', 'roguelike', 'minecraft', 'játék'],
+  Music: ['music', 'mp3', 'lyrics', 'spotify', 'playlist', 'synth', 'guitar', 'zene'],
+  Media: ['video', 'movie', 'anime', 'photo', 'gallery', 'camera', 'wallpaper', 'manga', 'comic', 'podcast', 'streaming', 'media', 'film'],
+  Browsers: ['browser', 'webview', 'adblock', 'böngésző'],
+  Health: ['health', 'fitness', 'workout', 'sleep', 'meditation', 'calorie', 'diet', 'medical', 'yoga'],
+  Social: ['social', 'messenger', 'messaging', 'chat', 'mastodon', 'fediverse', 'reddit', 'twitter', 'telegram', 'matrix', 'forum'],
+  Development: ['github', 'gitlab', 'git', 'developer', 'devtools', 'editor', 'terminal', 'ssh', 'debug', 'json', 'regex', 'repository', 'programming'],
+  Productivity: ['notes', 'notepad', 'todo', 'task', 'tasks', 'calendar', 'planner', 'writing', 'reminder', 'document', 'pdf', 'scanner', 'habit', 'timer', 'productivity', 'organizer'],
+};
+
+function guessCategory(repo) {
+  const norm = (t) =>
+    ` ${String(t || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z0-9áéíóöőúüű]+/g, ' ')} `;
+  const sources = [
+    [(repo.topics || []).map(norm).join(' '), 3],
+    [norm(repo.name), 2],
+    [norm(repo.description), 1],
+  ];
+  let best = 'Utility';
+  let top = 0;
+  Object.keys(CATEGORY_HINTS).forEach((cat) => {
+    let score = 0;
+    CATEGORY_HINTS[cat].forEach((kw) => {
+      sources.forEach(([text, w]) => {
+        if (text.includes(` ${kw} `)) score += w;
+      });
+    });
+    if (score > top) {
+      top = score;
+      best = cat;
+    }
+  });
+  return best;
+}
 
 const PREF_FILE = FS && FS.documentDirectory ? `${FS.documentDirectory}octogit_orion.json` : null;
 
@@ -150,6 +189,7 @@ async function collect(owner, name, token, dir) {
     iconIsAvatar: !iconFile && !meta.icon,
     appName: meta.appName || repo.name || name,
     packageName: meta.packageName,
+    guessedCategory: guessCategory(repo),
   };
 }
 
@@ -186,7 +226,7 @@ function Group({ title, children }) {
   return (
     <View style={sharedStyles.setGroupWrap}>
       {!!title && <Text style={sharedStyles.setGroupTitle}>{title}</Text>}
-      <View style={sharedStyles.setGroup}>{children}</View>
+      <GlassCard as={View} style={sharedStyles.setGroup}>{children}</GlassCard>
     </View>
   );
 }
@@ -222,7 +262,7 @@ export function OrionSheet({ owner, name, token, onClose }) {
               id: slug(res.appName),
               description: res.repo.description || '',
               packageName: res.packageName,
-              category: 'Utility',
+              category: res.guessedCategory,
               releaseKeyword: res.apk && /universal/i.test(res.apk.name) ? 'universal' : 'apk',
               author: (res.repo.owner && res.repo.owner.login) || owner,
             }
@@ -377,7 +417,7 @@ export function OrionSheet({ owner, name, token, onClose }) {
             <CopyRow {...rowProps} id="id" label={T2('Azonosító (id)', 'ID')} value={form.id} onChange={set('id')} />
             <CopyRow {...rowProps} id="desc" label={T2('Leírás (angolul ajánlott)', 'Description (English recommended)')} value={form.description} onChange={set('description')} multiline />
             <CopyRow {...rowProps} id="pkg" label={T2('Csomagnév', 'Package name')} value={form.packageName} onChange={set('packageName')} />
-            <CopyRow {...rowProps} id="cat" label={T2('Kategória', 'Category')} value={form.category} onChange={set('category')} />
+            <CopyRow {...rowProps} id="cat" label={T2('Kategória (automatikus, átírható)', 'Category (auto-detected, editable)')} value={form.category} onChange={set('category')} />
             <View style={styles.chips}>
               {CATEGORIES.map((c) => (
                 <Btn key={c} style={[sharedStyles.seg, form.category === c && sharedStyles.segOn]} onPress={() => set('category')(c)}>
@@ -385,6 +425,17 @@ export function OrionSheet({ owner, name, token, onClose }) {
                 </Btn>
               ))}
             </View>
+            {form.category === data.guessedCategory ? (
+              <Text style={styles.catHint}>
+                {T2('Automatikusan kitalálva a repó témái, neve és leírása alapján. Bármikor átállíthatod.', 'Auto-detected from the repo topics, name and description. You can change it any time.')}
+              </Text>
+            ) : (
+              <Btn onPress={() => set('category')(data.guessedCategory)}>
+                <Text style={styles.catHint}>
+                  {T2(`Vissza az automatikusra: ${data.guessedCategory}`, `Reset to auto: ${data.guessedCategory}`)}
+                </Text>
+              </Btn>
+            )}
             <CopyRow {...rowProps} id="author" label={T2('Szerző', 'Author')} value={form.author} onChange={set('author')} />
             <CopyRow {...rowProps} id="kw" label={T2('APK kulcsszó', 'Release keyword')} value={form.releaseKeyword} onChange={set('releaseKeyword')} />
             <CopyRow {...rowProps} id="repo" label={T2('Repó linkje', 'Repository URL')} value={repoUrl} />
@@ -431,6 +482,7 @@ const styles = themedStyles(() => ({
   value: { color: C.text, fontSize: 13.5, lineHeight: 19 },
   input: { color: C.text, fontSize: 14, padding: 0 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 14, paddingBottom: 10 },
+  catHint: { color: C.muted, fontSize: 12, paddingHorizontal: 14, paddingBottom: 10, marginTop: -2 },
   loadBtn: { backgroundColor: ORION_PURPLE, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 14 },
   loadText: { color: '#fff', fontWeight: '700', fontSize: 13 },
   hint: { color: C.muted, fontSize: 12.5, paddingHorizontal: 30, marginTop: -14, marginBottom: 18 },

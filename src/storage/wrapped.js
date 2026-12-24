@@ -16,6 +16,10 @@ export const WRAPPED_DAY = 16;
 export const wrappedUnlockDate = (year) => new Date(year, WRAPPED_MONTH, WRAPPED_DAY, 0, 0, 0, 0);
 export const isWrappedUnlocked = (year, now) => (now || new Date()).getTime() >= wrappedUnlockDate(year).getTime();
 
+// Melyik év OctoWrappedjét nézted meg (megnyitottad, akárhonnan): ettől tűnik el a főoldali értesítés.
+// octogit_*.json, így a biztonsági mentés is viszi.
+const SEEN_FILE = FS && FS.documentDirectory ? `${FS.documentDirectory}octogit_wrapped_seen.json` : null;
+
 let DATA = null;
 let loading = null;
 let timer = null;
@@ -135,3 +139,15 @@ export function topList(map, max) {
 }
 
 export const sumMap = (map) => Object.keys(map || {}).reduce((s, k) => s + (map[k] || 0), 0);
+
+// A legutóbb megnézett év (0, ha még egyiket sem).
+export async function loadWrappedSeen() {
+  const d = SEEN_FILE ? await readJson(SEEN_FILE) : null;
+  const n = d ? Number(d.year) : 0;
+  return n > 0 ? n : 0;
+}
+
+export function saveWrappedSeen(year) {
+  if (!SEEN_FILE) return;
+  FS.writeAsStringAsync(SEEN_FILE, JSON.stringify({ year })).catch(() => {});
+}

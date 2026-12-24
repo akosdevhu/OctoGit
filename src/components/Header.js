@@ -5,12 +5,15 @@ import { Btn } from './ui/Btn';
 import { RoundBtn } from './ui/RoundBtn';
 import { T2, tr, useLang } from '../i18n/index';
 import { TABS } from '../navigation/CapsuleNav';
+import { headerHide } from '../navigation/searchDock';
 import { NetImage } from './ui/NetImage';
 import { updLabel } from '../services/updates';
 import { sharedStyles } from '../styles/shared';
 import { C, SQ } from '../theme/colors';
 import { TOP_INSET } from '../theme/insets';
 import { themedStyles, useDepth } from '../theme/theme';
+import { Wallpaper } from './Wallpaper';
+import { useWallpaper } from '../storage/wallpaper';
 
 const HEADER_SLIDE = 16;
 
@@ -187,7 +190,8 @@ export const Header = React.memo(function Header({
   return (
     <View style={styles.headerWrap} onLayout={onWrapLayout}>
     <HeaderGlass />
-    <View style={styles.header}>
+    {/* Szétnyitott keresőnél a fejléc elemei eltűnnek. */}
+    <Animated.View style={[styles.header, { opacity: headerHide.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}>
       <View style={styles.avatarWrap}>
       <Btn style={styles.avatar} onPress={onProfile} activeOpacity={0.8}>
         {user && user.avatar ? (
@@ -344,7 +348,7 @@ export const Header = React.memo(function Header({
           </Animated.View>
         </Animated.View>
       )}
-    </View>
+    </Animated.View>
     {!!notice && <Text style={sharedStyles.errorBanner}>{tr(notice)}</Text>}
     </View>
   );
@@ -353,6 +357,15 @@ export const Header = React.memo(function Header({
 // Mélységeffektnél áttetsző sötét fejléc blur nélkül, egyébként tömör háttér.
 function HeaderGlass() {
   const on = useDepth('head');
+  const wallpaper = !!useWallpaper().uri;
+  // Háttérképnél a fejléc is a képet mutatja (tömören, hogy a görgetett tartalom ne üssön át).
+  if (wallpaper) {
+    return (
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Wallpaper />
+      </View>
+    );
+  }
   return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: on ? C.glassSolid : C.bg }]} />;
 }
 

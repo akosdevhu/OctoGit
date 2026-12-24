@@ -132,9 +132,11 @@ export default function App() {
   }, []);
   useEffect(() => {
     let alive = true;
-    loadLinksPref()
-      .then((v) => alive && setLinksOn(v))
-      .then(() => alive && syncSystemLinks());
+    // A mentett érték és a rendszerbeállítás egyszerre olvasódik (nem egymás után), és a kapcsoló egyszer áll be (nincs villanás).
+    Promise.all([loadLinksPref(), readSystemLinks()]).then(([pref, sys]) => {
+      if (!alive) return;
+      setLinksOn(sys === 'on' || sys === 'off' ? sys === 'on' : pref);
+    });
     // A rendszerbeállításból visszatérve újra kiolvassuk, mit választott a felhasználó.
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'active') syncSystemLinks();

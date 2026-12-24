@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, ActivityIndicator, Image } from 'react-native';
 import { C } from '../theme/colors';
 import { themedStyles } from '../theme/theme';
+import { GlassCard } from '../components/glass/GlassCard';
 
 export function FileImage({ uri }) {
   const [ratio, setRatio] = useState(null);
@@ -13,13 +14,13 @@ export function FileImage({ uri }) {
     };
   }, [uri]);
   return (
-    <View style={styles.fileImgBox}>
+    <GlassCard as={View} style={styles.fileImgBox}>
       {ratio ? (
         <Image source={{ uri }} resizeMode="contain" style={{ width: '100%', aspectRatio: ratio }} />
       ) : (
         <ActivityIndicator color={C.muted} style={{ margin: 24 }} />
       )}
-    </View>
+    </GlassCard>
   );
 }
 

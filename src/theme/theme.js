@@ -126,13 +126,47 @@ function stripBorders(styles) {
   return out;
 }
 
+// Liquid Glass: minden lekerekített felület (kártya, lap, menü, kereső, chip) hajszálvékony üvegperemet kap.
+// Csak a stílus módosul: nincs plusz nézet, gradiens vagy élő üveg, ezért nem lassít.
+const isGlass = () => kitOf('card') === 'liquidglass';
+
+function glassify(styles) {
+  const c = ACTIVE.colors;
+  const surfaces = [c.card, c.btn, c.btnHi, c.gray];
+  const out = {};
+  Object.keys(styles).forEach((key) => {
+    const s = styles[key];
+    const round =
+      s && typeof s === 'object' && !Array.isArray(s) &&
+      Object.keys(s).some((k) => /^border\w*Radius$/.test(k) && s[k] > 0);
+    if (!round || !surfaces.includes(s.backgroundColor)) {
+      out[key] = s;
+      return;
+    }
+    out[key] = {
+      ...s,
+      borderWidth: s.borderWidth || StyleSheet.hairlineWidth,
+      borderColor: 'rgba(255,255,255,0.07)',
+      borderTopColor: 'rgba(255,255,255,0.16)',
+      shadowOpacity: 0,
+      elevation: 0,
+    };
+  });
+  return out;
+}
+
 export function themedStyles(factory, opts) {
   const perTheme = {};
   const keep = !!(opts && opts.keepBorders);
   const sheet = () => {
     const strip = !keep && noBorders();
-    const id = (ACTIVE.colorsId || ACTIVE.id) + (strip ? '|nb' : '');
-    return perTheme[id] || (perTheme[id] = StyleSheet.create(strip ? stripBorders(factory()) : factory()));
+    const glass = !keep && isGlass();
+    const id = (ACTIVE.colorsId || ACTIVE.id) + (strip ? '|nb' : '') + (glass ? '|lg' : '');
+    if (perTheme[id]) return perTheme[id];
+    let styles = factory();
+    if (strip) styles = stripBorders(styles);
+    if (glass) styles = glassify(styles);
+    return (perTheme[id] = StyleSheet.create(styles));
   };
   return new Proxy(
     {},

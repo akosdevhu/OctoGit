@@ -15,6 +15,8 @@ import { C } from '../theme/colors';
 import { agoStr } from '../utils/format';
 import { openExternal } from '../utils/links';
 import { themedStyles } from '../theme/theme';
+import { useGo } from '../navigation/ghNav';
+import { GlassCard } from './glass/GlassCard';
 
 export function ActivityRow({ ev, onPress, onActor, token }) {
   const [open, setOpen] = useState(false);
@@ -23,6 +25,7 @@ export function ActivityRow({ ev, onPress, onActor, token }) {
   const owner = ev.repo.slice(0, slash);
   const name = ev.repo.slice(slash + 1);
   const repoBanner = useRepoBanner(token, owner, name);
+  const go = useGo();
   const img = repoBanner || ev.image || '';
   const ctx = useMemo(
     () => ({
@@ -47,17 +50,17 @@ export function ActivityRow({ ev, onPress, onActor, token }) {
   const avatar = <GhAvatar uri={ev.avatar || avatarOf(ev.actor)} login={ev.actor} size={38} />;
   const src = REL_SOURCE[ev.source] ? tr(REL_SOURCE[ev.source]) : '';
   return (
-    <Btn style={styles.actCard} onPress={() => onPress(ev)} activeOpacity={0.85}>
+    <GlassCard as={Btn} style={styles.actCard} onPress={() => onPress(ev)} activeOpacity={0.85}>
       {!!ev.demoArt && <DemoBanner owner={owner} name={name} />}
       {!ev.demoArt && !!img && !imgBad && (
         <NetImage uri={img} style={styles.actBanner} resizeMode="cover" onError={() => setImgBad(true)} />
       )}
       <View style={sharedStyles.rowCenter}>
-        {onActor ? <Btn onPress={() => onActor(ev.actor)}>{avatar}</Btn> : avatar}
+        <Btn onPress={onActor ? () => onActor(ev.actor) : go.user(ev.actor)}>{avatar}</Btn>
         <View style={styles.actHead}>
           <Text style={styles.actRepoLine} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-            <Text style={sharedStyles.ghTitleOwner}>{`${owner} / `}</Text>
-            {name}
+            <Text style={sharedStyles.ghTitleOwner} onPress={go.user(owner)}>{`${owner} / `}</Text>
+            <Text onPress={go.repo(owner, name)}>{name}</Text>
           </Text>
           <Text style={styles.actSub} numberOfLines={1}>
             {[tr(agoStr(ev.at)), src].filter(Boolean).join('  ·  ')}
@@ -88,7 +91,7 @@ export function ActivityRow({ ev, onPress, onActor, token }) {
           <MiniMd text={ev.body} ctx={ctx} pageLines={700} />
         </View>
       )}
-    </Btn>
+    </GlassCard>
   );
 }
 

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, ScrollView, Modal, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, ScrollView, ActivityIndicator } from 'react-native';
+import { AppModal as Modal } from '../../components/glass/GlassLayer';
 import { appAlert } from '../../components/AppAlert';
 import { HistoryBtns, MdEditor, useMdEditor } from '../../components/editor/MdEditor';
 import { Btn } from '../../components/ui/Btn';
@@ -16,6 +17,7 @@ import { sharedStyles } from '../../styles/shared';
 import { C } from '../../theme/colors';
 import { withDetail } from '../../utils/errors';
 import { encPath } from '../../utils/path';
+import { GlassCard } from '../../components/glass/GlassCard';
 
 // Új issue esetén előbb a sablonválasztó jön (ha a repónak van sablonja), utána az űrlap.
 export function ThreadComposer(props) {
@@ -247,7 +249,7 @@ function ThreadForm({ kind, owner, name, token, info, canPush, ctx, template, on
             </View>
           )}
           {!!cmp && (
-            <View style={sharedStyles.thBox}>
+            <GlassCard as={View} style={sharedStyles.thBox}>
               {cmp.loading ? (
                 <ActivityIndicator size="small" color={C.muted} />
               ) : cmp.error ? (
@@ -259,7 +261,7 @@ function ThreadForm({ kind, owner, name, token, info, canPush, ctx, template, on
                   {`${cmp.commits} commit  ·  ${cmp.files} ${tr('fájl')}  ·  +${cmp.add} −${cmp.del}`}
                 </Text>
               )}
-            </View>
+            </GlassCard>
           )}
         </View>
       )}

@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, ScrollView, StatusBar, Platform, Modal } from 'react-native';
+import { View, Text, StatusBar, Platform } from 'react-native';
+import { AppModal as Modal } from '../components/glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { AppearanceSheet } from '../components/AppearanceSheet';
 import { KitPicker } from '../components/KitPicker';
@@ -12,6 +13,9 @@ import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { LinksPrefContext, openExternal } from '../utils/links';
+import { Wallpaper } from '../components/Wallpaper';
+import { WallpaperSetting } from '../components/WallpaperSetting';
+import { BounceScroll } from '../components/glass/BounceScroll';
 
 export function SettingsScreen({ visible, onClose }) {
   useLang();
@@ -27,6 +31,7 @@ export function SettingsScreen({ visible, onClose }) {
       statusBarTranslucent
     >
       <View style={sharedStyles.setScreen}>
+        <Wallpaper />
         <View style={[sharedStyles.setTop, Platform.OS === 'android' && { paddingTop: (StatusBar.currentHeight || 24) + 8 }]}>
           <View style={sharedStyles.setTopBtn}>
             <Btn style={sharedStyles.roundBtn} onPress={onClose}>
@@ -37,8 +42,10 @@ export function SettingsScreen({ visible, onClose }) {
           <View style={sharedStyles.setTopBtn} />
         </View>
 
-        <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: 48 }}>
+        <BounceScroll contentContainerStyle={{ flexGrow: 1, paddingBottom: 48 }}>
           <KitPicker onCustomize={() => setLookOpen(true)} />
+
+          <WallpaperSetting />
 
           <SetGroup
             footer={T2(
@@ -60,7 +67,7 @@ export function SettingsScreen({ visible, onClose }) {
               </Btn>
             ))}
           </SetGroup>
-        </ScrollView>
+        </BounceScroll>
         <AppearanceSheet visible={lookOpen} onClose={() => setLookOpen(false)} />
       </View>
     </Modal>

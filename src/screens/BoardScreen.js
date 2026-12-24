@@ -21,6 +21,7 @@ import { fromBase64, toBase64 } from '../utils/base64';
 import { agoStr } from '../utils/format';
 import { encPath } from '../utils/path';
 import { openExternal } from '../utils/links';
+import { GlassCard } from '../components/glass/GlassCard';
 
 const BOARD_OWNER = 'akosdevhu';
 
@@ -540,7 +541,7 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
       )}
       {(posts || []).map((p) => (
         <View key={p.id || p.date} style={sharedStyles.setGroupWrap}>
-          <View style={[sharedStyles.setGroup, { padding: 16 }]}>
+          <GlassCard as={View} style={[sharedStyles.setGroup, { padding: 16 }]}>
             <View style={sharedStyles.rowCenter}>
               <Text style={[sharedStyles.sheetTitle, { flex: 1, marginTop: 0 }]}>{p.title}</Text>
               {isOwner && (
@@ -566,7 +567,7 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
               canReact={devMode || (!!token && !!(p.rx && p.rx.commit))}
               onToggle={(k) => toggleReact(p, k)}
             />
-          </View>
+          </GlassCard>
         </View>
       ))}
       {isOwner && (

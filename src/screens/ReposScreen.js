@@ -1,18 +1,23 @@
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { PullScroll } from '../components/PullScroll';
+import { StickyBar } from '../components/StickyBar';
 import { RepoCard } from '../components/RepoCard';
+import { SectionHeader } from '../components/SectionHeader';
 import { SwipeRepoCard } from '../components/SwipeRepoCard';
 import { WatchSwipe } from '../components/WatchSwipe';
 import { Chips } from '../components/ui/Chips';
 import { EmptyText } from '../components/ui/EmptyText';
-import { SearchBar } from '../components/ui/SearchBar';
+import { dockRowHeight, dockTravel } from '../components/SearchDock';
+import { reposDock, useDockScroll } from '../navigation/searchDock';
 import { REPO_FILTERS } from '../data/mock';
 import { useProgressive } from '../hooks/useProgressive';
 import { T2 } from '../i18n/index';
 import { sharedStyles } from '../styles/shared';
 import { BOTTOM_EXTRA, HeaderInsetContext } from '../theme/insets';
 import { repoSheet } from '../utils/sheets';
+
+const isMine = (r) => r.scope.includes('mine');
 
 const matchesFilter = (r, filter) => {
   if (filter === 'all') return true;
@@ -30,16 +35,25 @@ const matchesFilter = (r, filter) => {
 //   onToggleStar  : csillagozás ki/be (balra húzásra a csillagozott repókon)
 export function ReposScreen({ repos, filter, onFilter, onOpen, onSettings, onToggleWatch, onToggleStar, refreshing, onRefresh }) {
   const hdrInset = React.useContext(HeaderInsetContext);
-  const [query, setQuery] = useState('');
+  // A keresőmező a fejlécbe úszó külön rétegben van (SearchDock), a szövege a közös állapotból jön.
+  const { query } = reposDock.use();
   const [swiping, setSwiping] = useState(false);
+  const [restH, setRestH] = useState(46);
+  const [viewH, setViewH] = useState(0);
+  const rowH = dockRowHeight();
+  const travel = dockTravel(hdrInset);
+  const { lift, scrollProps } = useDockScroll(reposDock, travel, rowH);
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return repos.filter((r) => {
+    const out = repos.filter((r) => {
       if (!matchesFilter(r, filter)) return false;
       if (!q) return true;
       return `${r.owner}/${r.name} ${r.desc || ''}`.toLowerCase().includes(q);
     });
+    // "Mind" nézetben a saját repók külön csoportban vannak, a csillagozott / figyelt repók alattuk (a sorrend csoporton belül marad).
+    if (filter === 'all') return [...out.filter(isMine), ...out.filter((r) => !isMine(r))];
+    return out;
   }, [repos, filter, query]);
 
   // Hosszú listánál az elemek adagonként épülnek fel.
@@ -85,23 +99,39 @@ export function ReposScreen({ repos, filter, onFilter, onOpen, onSettings, onTog
   };
 
   return (
-    <View style={sharedStyles.flex}>
+    <View style={sharedStyles.flex} onLayout={(e) => setViewH(e.nativeEvent.layout.height)}>
       <PullScroll
+        {...scrollProps}
         scrollEnabled={!swiping}
-        contentContainerStyle={{ paddingBottom: 120 + BOTTOM_EXTRA }}
-        topInset={hdrInset}
+        // Kevés találatnál is marad annyi görgethető hely, hogy a kereső ne ugorjon vissza gépelés közben.
+        contentContainerStyle={{ paddingBottom: 120 + BOTTOM_EXTRA, minHeight: viewH ? viewH + travel : undefined }}
+        topInset={hdrInset + rowH + restH}
         refreshing={refreshing}
         onRefresh={onRefresh}
       >
         <View style={sharedStyles.listPad}>
-          <SearchBar style={{ marginHorizontal: 0, marginTop: 2 }} value={query} onChange={setQuery} placeholder="Keresés a repóid között" />
-        </View>
-        <Chips options={REPO_FILTERS} value={filter} onChange={onFilter} compact />
-        <View style={sharedStyles.listPad}>
           {list.length === 0 && <EmptyText>{query.trim() ? 'Nincs találat.' : 'Nincs itt semmi.'}</EmptyText>}
-          {shown.map(renderRepo)}
+          {filter === 'all'
+            ? shown.map((r, i) => {
+                const mine = isMine(r);
+                const first = i === 0 || mine !== isMine(shown[i - 1]);
+                return (
+                  <React.Fragment key={r.id}>
+                    {first && <SectionHeader title={mine ? T2('Saját repók', 'Your repos') : T2('Csillagozott és figyelt', 'Starred and watched')} />}
+                    {renderRepo(r)}
+                  </React.Fragment>
+                );
+              })
+            : shown.map(renderRepo)}
         </View>
       </PullScroll>
+      <StickyBar top={hdrInset} lift={lift}>
+        {/* A kereső helye: a sáv görgetéskor ennyit csúszik fel, így a szűrők kerülnek a helyére. */}
+        <View style={{ height: rowH }} />
+        <View onLayout={(e) => setRestH(e.nativeEvent.layout.height)}>
+          <Chips options={REPO_FILTERS} value={filter} onChange={onFilter} compact />
+        </View>
+      </StickyBar>
     </View>
   );
 }

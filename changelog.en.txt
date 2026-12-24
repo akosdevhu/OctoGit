@@ -1,8 +1,5 @@
-- Material3 refinements: removing borders, decoupling the navbar from the phone's system navigation bar, fine-tuning corner radii
-- Performance improvements: simplifying animations, optimizing `github.js`
-- OctoWrapped: enhanced visual appearance
-- Backup: option to back up data not stored on GitHub, and restore from a file
-
-v0.5.2: - listing of forks
-        - profiles and repositories made clickable everywhere
-        - further improvements based on feedback (feedback is always welcome)
+- Forks & Branches: View forked repositories and switch between branches.
+- Wrapped notification: An animated wrapped notification appears on the home screen (disappears after viewing).
+- Submission to Orion Store: An integrated submission button for the Orion Store, including all necessary information required for submission (available under releases).
+- App optimization for faster performance.
+- Minor UI refinements.

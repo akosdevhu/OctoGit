@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, StatusBar, Platform, Modal, Animated, KeyboardAvoidingView } from 'react-native';
+import { View, Text, StatusBar, Platform, Animated, KeyboardAvoidingView } from 'react-native';
+import { AppModal as Modal } from './glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { PullScroll } from './PullScroll';
 import { useSheetDrag } from './SheetGrab';
@@ -12,6 +13,8 @@ import { ic } from '../theme/icons';
 import { openExternal } from '../utils/links';
 import { themedStyles } from '../theme/theme';
 import { ListInput } from './editor/ListInput';
+import { Wallpaper } from './Wallpaper';
+import { GlassCard } from './glass/GlassCard';
 
 export function SetShell({ visible = true, title, onClose, right, children, grow, onRefresh }) {
   const drag = useSheetDrag(onClose, visible);
@@ -21,6 +24,7 @@ export function SetShell({ visible = true, title, onClose, right, children, grow
         style={sharedStyles.setScreen}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        <Wallpaper />
         {custom && (
           <View pointerEvents="box-none" style={[styles.grabberWrap, { top: (StatusBar.currentHeight || 24) - 9 }]}>
             <View {...drag.grab.panHandlers} style={{ width: 140, height: 36, alignItems: 'center', justifyContent: 'center' }}>
@@ -72,7 +76,7 @@ export function DetailSheet({ selected, onClose }) {
   return (
     <SetShell title={T2('Részletek', 'Details')} onClose={onClose}>
       <View style={sharedStyles.setGroupWrap}>
-        <View style={[sharedStyles.setGroup, { padding: 16 }]}>
+        <GlassCard as={View} style={[sharedStyles.setGroup, { padding: 16 }]}>
           <View style={sharedStyles.rowCenter}>
             <View style={sharedStyles.cardIcon}>
               <Ionicons name={selected.icon} size={18} color={ic(selected.icon)} />
@@ -86,7 +90,7 @@ export function DetailSheet({ selected, onClose }) {
           )}
           {!!selected.body && <AText style={styles.sheetBody}>{selected.body}</AText>}
           <Text style={sharedStyles.sheetMeta}>{selected.meta}</Text>
-        </View>
+        </GlassCard>
       </View>
 
       <SetGroup>
@@ -104,14 +108,14 @@ export function SetGroup({ title, footer, children }) {
   return (
     <View style={sharedStyles.setGroupWrap}>
       {!!title && <Text style={sharedStyles.setGroupTitle}>{title}</Text>}
-      <View style={sharedStyles.setGroup}>
+      <GlassCard as={View} style={sharedStyles.setGroup}>
         {kids.map((k, i) => (
           <View key={i}>
             {i > 0 && <View style={sharedStyles.setSep} />}
             {k}
           </View>
         ))}
-      </View>
+      </GlassCard>
       {!!footer && <Text style={sharedStyles.setFooter}>{footer}</Text>}
     </View>
   );

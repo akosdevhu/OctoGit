@@ -1,5 +1,6 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { View, Text, Modal, ActivityIndicator } from 'react-native';
+import { View, Text, ActivityIndicator } from 'react-native';
+import { AppModal as Modal } from '../../components/glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from '../../components/AppAlert';
 import { ListSheet } from '../../components/ListSheet';
@@ -25,6 +26,9 @@ import { apiToHtml, encPath } from '../../utils/path';
 import { isDemoRepo } from '../../services/demo/demoData';
 import { useInsets } from '../../theme/insets';
 import { themedStyles } from '../../theme/theme';
+import { GhNavContext, makeGo } from '../../navigation/ghNav';
+import { Wallpaper } from '../../components/Wallpaper';
+import { GlassCard } from '../../components/glass/GlassCard';
 
 export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) {
   // A telefon alsó navigációs sávjának (gombok vagy gesztuscsík) magassága.
@@ -53,6 +57,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
   const [sheet, setSheet] = useState(null);
   const [child, setChild] = useState(null);
   const gh = useGhLinks();
+  const go = useMemo(() => makeGo(gh.open), [gh.open]);
   const [busy, setBusy] = useState('');
   const scrollRef = useRef(null);
   const posRef = useRef({});
@@ -302,8 +307,14 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
 
   const L = (hu, en) => (CUR_LANG === 'en' ? en : hu);
   const B = (s) => <Text style={styles.evBold}>{s}</Text>;
+  // Kattintható felhasználónév az eseménysorokban.
+  const U = (login) => (
+    <Text style={styles.evBold} onPress={go.user(login)}>
+      {login}
+    </Text>
+  );
   const eventView = (ev) => {
-    const A = B((ev.actor && ev.actor.login) || 'ghost');
+    const A = U((ev.actor && ev.actor.login) || 'ghost');
     switch (ev.event) {
       case 'labeled':
         return { icon: 'pricetag-outline', color: C.green, node: L(<>{A} címkét adott hozzá: {B(ev.label && ev.label.name)}</>, <>{A} added the {B(ev.label && ev.label.name)} label</>) };
@@ -312,10 +323,10 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
       case 'assigned': {
         const a = ev.assignee && ev.assignee.login;
         const self = a && ev.actor && a === ev.actor.login;
-        return { icon: 'person-add-outline', color: C.green, node: self ? L(<>{A} magához rendelte</>, <>{A} self-assigned this</>) : L(<>{A} hozzárendelte: {B(a)}</>, <>{A} assigned {B(a)}</>) };
+        return { icon: 'person-add-outline', color: C.green, node: self ? L(<>{A} magához rendelte</>, <>{A} self-assigned this</>) : L(<>{A} hozzárendelte: {U(a)}</>, <>{A} assigned {U(a)}</>) };
       }
       case 'unassigned':
-        return { icon: 'person-remove-outline', color: C.muted, node: L(<>{A} levette a hozzárendelést: {B(ev.assignee && ev.assignee.login)}</>, <>{A} unassigned {B(ev.assignee && ev.assignee.login)}</>) };
+        return { icon: 'person-remove-outline', color: C.muted, node: L(<>{A} levette a hozzárendelést: {U(ev.assignee && ev.assignee.login)}</>, <>{A} unassigned {U(ev.assignee && ev.assignee.login)}</>) };
       case 'closed':
         return { icon: 'checkmark-circle-outline', color: isPr ? C.red : C.purple, node: L(<>{A} lezárta</>, <>{A} closed this</>) };
       case 'reopened':
@@ -326,11 +337,13 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
         return { icon: 'create-outline', color: C.muted, node: L(<>{A} átnevezte: „{ev.rename && ev.rename.from}” → „{B(ev.rename && ev.rename.to)}”</>, <>{A} renamed this from “{ev.rename && ev.rename.from}” to “{B(ev.rename && ev.rename.to)}”</>) };
       case 'review_requested': {
         const r = (ev.requested_reviewer && ev.requested_reviewer.login) || (ev.requested_team && ev.requested_team.name);
-        return { icon: 'eye-outline', color: C.purple, node: L(<>{A} review-t kért: {B(r)}</>, <>{A} requested a review from {B(r)}</>) };
+        const R = ev.requested_reviewer ? U(r) : B(r);
+        return { icon: 'eye-outline', color: C.purple, node: L(<>{A} review-t kért: {R}</>, <>{A} requested a review from {R}</>) };
       }
       case 'review_request_removed': {
         const r = (ev.requested_reviewer && ev.requested_reviewer.login) || (ev.requested_team && ev.requested_team.name);
-        return { icon: 'eye-off-outline', color: C.muted, node: L(<>{A} visszavonta a review kérést: {B(r)}</>, <>{A} removed the review request for {B(r)}</>) };
+        const R = ev.requested_reviewer ? U(r) : B(r);
+        return { icon: 'eye-off-outline', color: C.muted, node: L(<>{A} visszavonta a review kérést: {R}</>, <>{A} removed the review request for {R}</>) };
       }
       case 'ready_for_review':
         return { icon: 'git-pull-request-outline', color: C.green, node: L(<>{A} véglegesítette (kész a review-ra)</>, <>{A} marked this as ready for review</>) };
@@ -400,7 +413,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
       if (!ev.body || !ev.body.trim()) {
         return (
           <EventRow key={key} icon={m.icon} color={m.color} time={agoStr(ev.submitted_at)}>
-            {B(who)} {L(m.hu, m.en)}
+            {U(who)} {L(m.hu, m.en)}
           </EventRow>
         );
       }
@@ -488,13 +501,19 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
 
   return (
     <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <GhNavContext.Provider value={go}>
       <View style={sharedStyles.repoWrap}>
+        <Wallpaper />
         <View style={sharedStyles.repoHead}>
           <Btn style={sharedStyles.roundBtn} onPress={onClose}>
             <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
           </Btn>
           <View style={{ flex: 1 }}>
-            <Text style={sharedStyles.repoOver} numberOfLines={1}>{`${owner}/${name}`}</Text>
+            <Text style={sharedStyles.repoOver} numberOfLines={1}>
+              <Text onPress={go.user(owner)}>{owner}</Text>
+              /
+              <Text onPress={go.repo(owner, name)}>{name}</Text>
+            </Text>
             <Text style={sharedStyles.repoTitle} numberOfLines={1}>{tr(headTitle)}</Text>
           </View>
           {!!issue && (mine || canPush) && (
@@ -542,11 +561,14 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
                   <Ionicons name={st.icon} size={14} color="#000" />
                   <Text style={styles.thBadgeText}>{tr(st.label)}</Text>
                 </View>
-                <Text style={styles.thSub}>{`${(issue.user && issue.user.login) || 'ghost'}  ·  ${tr(agoStr(issue.created_at))}`}</Text>
+                <Text style={styles.thSub}>
+                  <Text onPress={go.user(issue.user && issue.user.login)}>{(issue.user && issue.user.login) || 'ghost'}</Text>
+                  {`  ·  ${tr(agoStr(issue.created_at))}`}
+                </Text>
               </View>
 
               {isPr && !!pr && (
-                <View style={sharedStyles.thBox}>
+                <GlassCard as={View} style={sharedStyles.thBox}>
                   <View style={{ flex: 1 }}>
                     <View style={styles.thBranchRow}>
                       <Text style={styles.thBranch} numberOfLines={1}>{pr.head.label}</Text>
@@ -557,7 +579,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
                       {`${pr.commits} commit  ·  ${pr.changed_files} ${tr('fájl')}  ·  +${pr.additions} −${pr.deletions}`}
                     </Text>
                   </View>
-                </View>
+                </GlassCard>
               )}
 
               {!!(issue.labels && issue.labels.length) && (
@@ -573,10 +595,10 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
               {!!(issue.assignees && issue.assignees.length) && (
                 <View style={styles.thLabels}>
                   {issue.assignees.map((a) => (
-                    <View key={a.login} style={styles.thAssignee}>
+                    <Btn key={a.login} style={styles.thAssignee} onPress={go.user(a.login)}>
                       <UserDot user={a} size={18} />
                       <Text style={styles.thLabelText}>{a.login}</Text>
-                    </View>
+                    </Btn>
                   ))}
                 </View>
               )}
@@ -588,7 +610,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
               )}
 
               {isPr && !!checks && (
-                <Btn style={sharedStyles.thBox} onPress={() => openExternal(`${issue.html_url}/checks`)}>
+                <GlassCard as={Btn} style={sharedStyles.thBox} onPress={() => openExternal(`${issue.html_url}/checks`)}>
                   <Ionicons
                     name={checks.bad ? 'close-circle' : checks.wait ? 'time-outline' : 'checkmark-circle'}
                     size={19}
@@ -602,10 +624,10 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
                       : `${T2('Minden ellenőrzés sikeres', 'All checks passed')} (${checks.ok})`}
                   </Text>
                   <Ionicons name="chevron-forward" size={16} color={C.muted} />
-                </Btn>
+                </GlassCard>
               )}
               {isPr && (reviews.approved > 0 || reviews.changes > 0) && (
-                <View style={sharedStyles.thBox}>
+                <GlassCard as={View} style={sharedStyles.thBox}>
                   <Ionicons name="eye-outline" size={18} color={reviews.changes ? C.red : C.green} />
                   <Text style={[sharedStyles.thBoxText, { flex: 1 }]}>
                     {[
@@ -615,11 +637,11 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
                       .filter(Boolean)
                       .join('  ·  ')}
                   </Text>
-                </View>
+                </GlassCard>
               )}
 
               {isPr && !!pr && issue.state === 'open' && canPush && !!token && (
-                <View style={[sharedStyles.thBox, { flexDirection: 'column', alignItems: 'stretch' }]}>
+                <GlassCard as={View} style={[sharedStyles.thBox, { flexDirection: 'column', alignItems: 'stretch' }]}>
                   <Text style={sharedStyles.thBoxText}>{tr(mergeMsg)}</Text>
                   <View style={[sharedStyles.rowCenter, { gap: 8, marginTop: 10, flexWrap: 'wrap' }]}>
                     <Btn style={[sharedStyles.cmpGreen, { paddingVertical: 10, paddingHorizontal: 16 }, !canMerge && { opacity: 0.4 }]} onPress={() => canMerge && setMergeOpen(true)}>
@@ -631,15 +653,15 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
                       </Btn>
                     )}
                   </View>
-                </View>
+                </GlassCard>
               )}
               {canDelBranch && (
-                <View style={sharedStyles.thBox}>
+                <GlassCard as={View} style={sharedStyles.thBox}>
                   <Text style={[sharedStyles.thBoxText, { flex: 1 }]}>{pr.head.ref}</Text>
                   <Btn style={styles.thGhost} onPress={deleteBranch}>
                     <Text style={styles.thGhostText}>{tr('Ág törlése')}</Text>
                   </Btn>
-                </View>
+                </GlassCard>
               )}
 
               {isPr && (
@@ -678,7 +700,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
               ) : files.length === 0 ? (
                 <Text style={sharedStyles.repoNote}>{tr('Nincs módosított fájl.')}</Text>
               ) : (
-                <View style={sharedStyles.fileList}>
+                <GlassCard as={View} style={sharedStyles.fileList}>
                   {files.map((f, i) => {
                     const icon =
                       f.status === 'added' ? 'add-circle-outline' : f.status === 'removed' ? 'remove-circle-outline' : f.status === 'renamed' ? 'swap-horizontal-outline' : 'create-outline';
@@ -695,7 +717,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
                       </View>
                     );
                   })}
-                </View>
+                </GlassCard>
               )}
             </View>
           )}
@@ -773,6 +795,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
         {!!child && <ThreadScreen target={child} token={token} onClose={() => setChild(null)} />}
         {gh.layer}
       </View>
+      </GhNavContext.Provider>
     </Modal>
   );
 }

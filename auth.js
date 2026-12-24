@@ -37,6 +37,12 @@ const TOKEN_KEY = 'github_access_token';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Memóriagyorsítótár: a SecureStore olvasása natív Keystore-hívás (lassú, főleg hideg indításkor), az ensureFreshToken
+// viszont minden előtérbe lépéskor és 5 percenként fut. Ezért a token és a lejárata egyszer olvasódik be, utána memóriából jön.
+// undefined = még nem olvastuk, null / 0 = tudjuk, hogy nincs. Csak ez a modul ír a tárba, így nem tud elavulni.
+// A refresh tokent szándékosan NEM tartjuk memóriában: egyszer használatos, a megújításkor mindig a tárból olvassuk.
+const mem = { token: undefined, exp: undefined };
+
 // Elérhetőség: az első feloldás után a háttérből is olvasható (nem csak feloldott telefonnál).
 const STORE_OPTS = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
 
@@ -48,12 +54,16 @@ export async function getStoredToken() {
   for (let i = 0; i < 4; i++) {
     try {
       const t = await SecureStore.getItemAsync(TOKEN_KEY, STORE_OPTS);
-      if (t) return t;
+      if (t) {
+        mem.token = t;
+        return t;
+      }
       // régi (alapértelmezett hozzáférésű) bejegyzés? próbáljuk meg opciók nélkül
       const legacy = await SecureStore.getItemAsync(TOKEN_KEY);
       if (legacy) {
         // átmentés az új hozzáférési szintre, hibát nem dobunk
         SecureStore.setItemAsync(TOKEN_KEY, legacy, STORE_OPTS).catch(() => {});
+        mem.token = legacy;
         return legacy;
       }
       return null;
@@ -73,40 +83,49 @@ const EXPIRES_KEY = 'github_token_expires_at';
 // Elmenti az access tokent, és ha a GitHub lejáró tokent adott, a refresh tokent és a lejárat idejét is.
 async function saveTokens(data) {
   await SecureStore.setItemAsync(TOKEN_KEY, data.access_token, STORE_OPTS);
+  mem.token = data.access_token;
   try {
     if (data.refresh_token) {
-      await SecureStore.setItemAsync(REFRESH_KEY, data.refresh_token, STORE_OPTS);
-      if (data.expires_in) {
-        await SecureStore.setItemAsync(EXPIRES_KEY, String(Date.now() + Number(data.expires_in) * 1000));
-      } else {
-        await SecureStore.deleteItemAsync(EXPIRES_KEY);
-      }
+      const exp = data.expires_in ? Date.now() + Number(data.expires_in) * 1000 : 0;
+      // A refresh token és a lejárat egymástól független írások: egyszerre mennek.
+      await Promise.all([
+        SecureStore.setItemAsync(REFRESH_KEY, data.refresh_token, STORE_OPTS),
+        exp ? SecureStore.setItemAsync(EXPIRES_KEY, String(exp)) : SecureStore.deleteItemAsync(EXPIRES_KEY),
+      ]);
+      mem.exp = exp;
     } else {
-      await SecureStore.deleteItemAsync(REFRESH_KEY);
-      await SecureStore.deleteItemAsync(EXPIRES_KEY);
+      await Promise.all([SecureStore.deleteItemAsync(REFRESH_KEY), SecureStore.deleteItemAsync(EXPIRES_KEY)]);
+      mem.exp = 0;
     }
-  } catch (e) {}
+  } catch (e) {
+    mem.exp = undefined; // bizonytalan állapot: legközelebb a tárból olvassuk
+  }
 }
 
 // Belépés után: tokenek mentése + debug adat (mikor, melyik token, kaptunk-e refresh tokent)
 async function saveLogin(data) {
   await saveTokens(data);
+  // Csak debug adat: nem várjuk meg, a belépés ettől nem lassul.
   try {
-    await SecureStore.setItemAsync(
+    SecureStore.setItemAsync(
       LOGIN_KEY,
       `${new Date().toISOString()} ...${data.access_token.slice(-4)} (lejárat: ${
         data.expires_in ? data.expires_in + ' mp' : 'nincs'
       }, refresh token: ${data.refresh_token ? 'van' : 'nincs'})`
-    );
+    ).catch(() => {});
   } catch (e) {}
 }
 
 export async function signOut() {
   await SecureStore.deleteItemAsync(TOKEN_KEY);
+  mem.token = null;
+  mem.exp = 0;
   try {
-    await SecureStore.deleteItemAsync(REFRESH_KEY);
-    await SecureStore.deleteItemAsync(EXPIRES_KEY);
-    await SecureStore.deleteItemAsync(LOGIN_KEY);
+    await Promise.all([
+      SecureStore.deleteItemAsync(REFRESH_KEY),
+      SecureStore.deleteItemAsync(EXPIRES_KEY),
+      SecureStore.deleteItemAsync(LOGIN_KEY),
+    ]);
   } catch (e) {}
 }
 
@@ -186,12 +205,17 @@ async function doRefresh() {
 // A mentett token; ha lejárt vagy 10 percen belül lejár, előbb megújítja.
 // Ugyanúgy hibát dob, mint a getStoredToken, ha a tár nem olvasható.
 export async function ensureFreshToken() {
-  const token = await getStoredToken();
+  // Meleg úton (token és lejárat már a memóriában) nincs Keystore-hívás.
+  const token = mem.token || (await getStoredToken());
   if (!token) return null;
-  let exp = 0;
-  try {
-    exp = Number((await SecureStore.getItemAsync(EXPIRES_KEY)) || 0);
-  } catch (e) {}
+  let exp = mem.exp;
+  if (exp === undefined) {
+    exp = 0;
+    try {
+      exp = Number((await SecureStore.getItemAsync(EXPIRES_KEY)) || 0);
+      mem.exp = exp;
+    } catch (e) {}
+  }
   if (exp && Date.now() > exp - 10 * 60 * 1000) {
     const r = await refreshAccessToken();
     if (r.ok) return r.token;

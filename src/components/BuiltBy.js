@@ -5,6 +5,8 @@ import { tr } from '../i18n/index';
 import { ghGet } from '../services/githubApi';
 import { C } from '../theme/colors';
 import { themedStyles } from '../theme/theme';
+import { Btn } from './ui/Btn';
+import { useGo } from '../navigation/ghNav';
 
 const CONTRIB_CACHE = new Map();
 
@@ -46,6 +48,7 @@ function loadContribs(token, owner, name) {
 
 export function BuiltBy({ token, owner, name }) {
   const [list, setList] = useState(null);
+  const go = useGo();
   useEffect(() => {
     let ok = true;
     loadContribs(token, owner, name).then((l) => {
@@ -60,7 +63,9 @@ export function BuiltBy({ token, owner, name }) {
     <View style={styles.builtRow}>
       <Text style={styles.builtLabel}>{tr('Készítők')}</Text>
       {list.map((c) => (
-        <GhAvatar key={c.login} uri={c.avatar} login={c.login} size={22} style={styles.builtAvatar} />
+        <Btn key={c.login} onPress={go.user(c.login)} hitSlop={4}>
+          <GhAvatar uri={c.avatar} login={c.login} size={22} style={styles.builtAvatar} />
+        </Btn>
       ))}
     </View>
   );

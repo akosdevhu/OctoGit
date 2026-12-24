@@ -15,6 +15,8 @@ import { sharedStyles } from '../styles/shared';
 import { fmt } from '../utils/format';
 import { C } from '../theme/colors';
 import { themedStyles } from '../theme/theme';
+import { useGo } from '../navigation/ghNav';
+import { GlassCard } from './glass/GlassCard';
 
 export const FeedCard = React.memo(function FeedCard({ item, starred, watched, delta, onToggleStar, onPress, onOwner, token }) {
   const avatarUri = item.avatar || avatarOf(item.owner);
@@ -24,8 +26,10 @@ export const FeedCard = React.memo(function FeedCard({ item, starred, watched, d
     : '';
   const bannerUrl = useRepoBanner(token, item.owner, item.name);
   const [bannerBad, setBannerBad] = useState(false);
+  const go = useGo();
+  const openOwner = onOwner ? () => onOwner(item.owner) : go.user(item.owner);
   return (
-    <Btn style={sharedStyles.feedCard} onPress={() => onPress(item)} activeOpacity={0.85}>
+    <GlassCard as={Btn} style={sharedStyles.feedCard} onPress={() => onPress(item)} activeOpacity={0.85}>
       {!!item.demoArt && <DemoBanner owner={item.owner} name={item.name} />}
       {!!bannerUrl && !bannerBad && (
         <NetImage
@@ -36,15 +40,11 @@ export const FeedCard = React.memo(function FeedCard({ item, starred, watched, d
         />
       )}
       <View style={sharedStyles.rowCenter}>
-        {onOwner ? (
-          <Btn onPress={() => onOwner(item.owner)}>
-            <GhAvatar uri={avatarUri} login={item.owner} size={34} />
-          </Btn>
-        ) : (
+        <Btn onPress={openOwner}>
           <GhAvatar uri={avatarUri} login={item.owner} size={34} />
-        )}
+        </Btn>
         <Text style={styles.ghTitle} numberOfLines={2}>
-          <Text style={sharedStyles.ghTitleOwner}>{`${item.owner} / `}</Text>
+          <Text style={sharedStyles.ghTitleOwner} onPress={openOwner}>{`${item.owner} / `}</Text>
           {item.name}
         </Text>
         <StarButton starred={starred} onPress={() => onToggleStar(item)} />
@@ -72,11 +72,12 @@ export const FeedCard = React.memo(function FeedCard({ item, starred, watched, d
         <MetaItem icon="star-outline" text={fmt(stars)} />
         <MetaItem icon="git-branch-outline" text={fmt(item.forks)} />
         {!!periodText && <MetaItem icon="trending-up-outline" text={periodText} />}
-        {!!watched && <MetaItem icon="eye-outline" text={tr('Figyelt')} />}
+        {!!starred && <MetaItem icon="star-outline" text={tr('Csillagozott')} />}
+        {!!watched && !starred && <MetaItem icon="eye-outline" text={tr('Figyelt')} />}
       </View>
 
       <BuiltBy token={token} owner={item.owner} name={item.name} />
-    </Btn>
+    </GlassCard>
   );
 });
 
