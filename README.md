@@ -43,12 +43,34 @@ Combining a refined interface with repository management, editing capabilities, 
 | **Code & README Editing** | Edit repository files, update documentation, and upload assets directly from your device. |
 | **Release & Store Management** | View, create, and manage repository releases with image support and Orion Store submission tools. |
 | **Theme Kits** | Customize your experience with multiple visual styles including OLED dark, Material 3, Liquid Glass, Minimal, and custom palettes. |
+| **Custom Backgrounds** | Personalize your app with custom background images for a more unique and immersive visual experience. |
 | **Repository Management** | Browse repositories, explore file structures, pin projects, and access your GitHub content. |
 | **OctoWrapped** | Explore a personalized, animated year-in-review summary of your GitHub activity. |
 | **Backup & Restore** | Back up and restore your app preferences and configuration safely. |
 | **Explore** | Discover trending repositories and keep up with updates from followed projects. |
 | **Deep Linking** | Open official GitHub links directly in the app and stay informed with updater notifications. |
 | **Hybrid Updates (GitHub + OTA)** | Major binary builds are published on GitHub Releases (Obtainium & Orion Store compatible), while minor tweaks and fixes ship via EAS Update (OTA) inside the app. |
+
+
+## Screenshots
+
+### OctoGit Original
+
+| Home | Repositories | Explore |
+|:---:|:---:|:---:|
+| <img src="screenshots/original/home.png" width="100%" /> | <img src="screenshots/original/repos.png" width="100%" /> | <img src="screenshots/original/explore.png" width="100%" /> |
+
+### Material 3
+
+| Home | Repositories | Explore |
+|:---:|:---:|:---:|
+| <img src="screenshots/material3/home.png" width="100%" /> | <img src="screenshots/material3/repos.png" width="100%" /> | <img src="screenshots/material3/explore.png" width="100%" /> |
+
+### Liquid Glass
+
+| Home | Repositories | Explore |
+|:---:|:---:|:---:|
+| <img src="screenshots/liquid-glass/home.png" width="100%" /> | <img src="screenshots/liquid-glass/repos.png" width="100%" /> | <img src="screenshots/liquid-glass/explore.png" width="100%" /> |
 
 ## Design Philosophy
 
@@ -69,7 +91,7 @@ The following roadmap outlines the planned development of OctoGit.
 - [x] Quick-access Releases section & Orion Store integration
 - [x] Gesture-based notification management
 - [x] Repository pinning and management gestures
-- [ ] Theme kits (Material 3, Liquid Glass, Orginial, Minimal) & backup support
+- [x] Theme kits (Material 3, Liquid Glass, Original, Minimal) & backup support
 - [x] OctoWrapped experience
 - [ ] Integrated TOTP authenticator
 - [x] Initial public release on GitHub and Orion Store
