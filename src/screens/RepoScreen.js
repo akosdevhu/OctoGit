@@ -6,7 +6,7 @@ import { starRepo, unstarRepo } from '../../github';
 import { AddMenu } from '../components/AddMenu';
 import { FileMenu } from '../components/FileMenu';
 import { MoveDialog } from '../components/MoveDialog';
-import { deleteFile, moveFile } from '../services/fileOps';
+import { deleteFile, moveFile, listDirs } from '../services/fileOps';
 import { RepoSettingsScreen } from './RepoSettingsScreen';
 import { useMe } from './thread/shared';
 import { onDataChanged, refreshSoon } from '../utils/dataEvents';
@@ -15,10 +15,11 @@ import { isDemoImg } from '../components/DemoBanner';
 import { PullScroll } from '../components/PullScroll';
 import { NetImage } from '../components/ui/NetImage';
 import { ORION_PURPLE, OrionSheet } from '../components/OrionSheet';
+import { CommitList } from '../components/CommitList';
 import { ReleaseDetail, ReleaseRow, ReleasesBox } from '../components/ReleaseParts';
 import { StarButton } from '../components/StarButton';
 import { WatchSwipe } from '../components/WatchSwipe';
-import { applyMdFormat, HistoryBtns, MdToolbar, useTextHistory } from '../components/editor/MdEditor';
+import { applyMdFormat, HistoryBtns, MdDock, useTextHistory } from '../components/editor/MdEditor';
 import { Btn } from '../components/ui/Btn';
 import {
   FILE_MAX_BYTES,
@@ -104,6 +105,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
   const [thread, setThread] = useState(null);
   const [listView, setListView] = useState(null);
   const [cnt, setCnt] = useState({ issue: null, pr: null });
+  const [commitsOpen, setCommitsOpen] = useState(false);
   const [ownerOpen, setOwnerOpen] = useState(false);
   const [starsOpen, setStarsOpen] = useState(false);
   const [forksOpen, setForksOpen] = useState(false);
@@ -924,6 +926,8 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
           )}
         </View>
 
+        {editing && isMd && editMode === 'write' && <MdDock onFmt={applyEditFormat} />}
+
         <View
           ref={wrapRef}
           collapsable={false}
@@ -1000,7 +1004,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                           ),
                           !!(info && info.default_branch) && (
                             // Az ágra koppintva lefelé kinyílik az ágak listája a kapszulán belül.
-                            <Btn key="branch" style={styles.repoSeg} onPress={toggleBranches} activeOpacity={0.55}>
+                            <Btn key="branch" style={[styles.repoSeg]} onPress={toggleBranches} activeOpacity={0.55}>
                               <Ionicons name="git-branch-outline" size={14} color={ic('git-branch-outline')} />
                               <Text style={styles.repoSegNum} numberOfLines={1}>
                                 {info.default_branch}
@@ -1061,7 +1065,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                   <Text style={styles.orionText}>{T2('Küldés az Orion Store-ba', 'Send to Orion Store')}</Text>
                 </Btn>
                 {releases.length === 0 && (
-                  <GlassCard as={View} style={sharedStyles.relBox}>
+                  <GlassCard rimInside as={View} style={sharedStyles.relBox}>
                     <Text style={sharedStyles.repoNote}>{tr('Még nincs kiadás.')}</Text>
                   </GlassCard>
                 )}
@@ -1074,7 +1078,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                     else segs.push({ open, items: [r] });
                   });
                   return segs.map((sg) => (
-                    <GlassCard as={View}
+                    <GlassCard rimInside as={View}
                       key={sg.items[0].id}
                       style={sharedStyles.relBox}
                       onLayout={(e) => {
@@ -1168,7 +1172,6 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                   </GlassCard>
                 ) : (
                   <View onLayout={(e) => { editWrapY.current = e.nativeEvent.layout.y; }}>
-                    {isMd && <MdToolbar onFmt={applyEditFormat} />}
                     <ListInput
                       ref={editRef}
                       style={[sharedStyles.editInput, isMd && { marginTop: 6 }]}
@@ -1216,7 +1219,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                       </View>
                     )}
                     {isMd && !rawView ? (
-                      <GlassCard as={View} style={styles.ghBox}>
+                      <GlassCard rimInside as={View} style={styles.ghBox}>
                         <GhReadme
                           owner={owner}
                           name={name}
@@ -1263,7 +1266,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                   <View>
                     <View style={styles.relPair}>
                       {(!info || info.has_issues !== false) && (
-                        <GlassCard as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('issue')}>
+                        <GlassCard rimInside as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('issue')}>
                           <Ionicons name="alert-circle-outline" size={17} color={ic('alert-circle-outline')} />
                           <Text style={sharedStyles.relTitle} numberOfLines={1}>Issues</Text>
                           {cnt.issue != null && (
@@ -1273,7 +1276,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                           )}
                         </GlassCard>
                       )}
-                      <GlassCard as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('pr')}>
+                      <GlassCard rimInside as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('pr')}>
                         <Ionicons name="git-pull-request-outline" size={17} color={ic('git-pull-request-outline')} />
                         <Text style={sharedStyles.relTitle} numberOfLines={1}>Pull requests</Text>
                         {cnt.pr != null && (
@@ -1283,6 +1286,13 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                         )}
                       </GlassCard>
                     </View>
+                    {/* Ugyanaz a magasság, mint az Issues gombé; alatta ugyanaz a térköz, mint fölötte. */}
+                    <GlassCard rimInside as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relGap]} onPress={() => setCommitsOpen(true)}>
+                      <Ionicons name="git-commit-outline" size={17} color={ic('git-commit-outline')} />
+                      <Text style={sharedStyles.relTitle} numberOfLines={1}>Commits</Text>
+                      <View style={{ flex: 1 }} />
+                      <Ionicons name="chevron-forward" size={16} color={C.muted} />
+                    </GlassCard>
                   </View>
                 )}
                 {entries.length > 0 &&
@@ -1291,7 +1301,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                     if (!limited) return <FileRows entries={entries} limit={0} onOpen={openEntry} onMore={canPush ? openFileMenu : null} busyPath={busyPath} />;
                     // Egyetlen doboz: a fejléc és az első fájlok egy kerettel, a kettő között csak egy vonal (mint a Kiadásoknál).
                     return (
-                      <GlassCard as={View} style={sharedStyles.relBox}>
+                      <GlassCard rimInside as={View} style={sharedStyles.relBox}>
                         <Btn style={sharedStyles.relHead} onPress={openFilesView}>
                           <Text style={sharedStyles.relTitle}>{tr('Fájlok')}</Text>
                           <View style={sharedStyles.relCount}>
@@ -1307,7 +1317,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
                   })()}
                 {!loading && entries.length === 0 && <Text style={sharedStyles.repoNote}>{tr('Ez a mappa üres.')}</Text>}
                 {!!readme && !path && !filesView && (
-                  <GlassCard as={View} style={styles.ghBox}>
+                  <GlassCard rimInside as={View} style={styles.ghBox}>
                     <Btn style={styles.ghHead} onPress={() => openReadme(false)}>
                       <Ionicons name="book-outline" size={16} color={ic('book-outline')} />
                       <Text style={styles.ghHeadText} numberOfLines={1}>{readme.name}</Text>
@@ -1355,7 +1365,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
         )}
         {menuOpen && <AddMenu anchor={menuAnchor} onClose={() => setMenuOpen(false)} onPick={pickKind} canPush={canPush} />}
         {!!fileMenu && <FileMenu anchor={fileMenu.anchor} onClose={() => setFileMenu(null)} onPick={pickFileAction} />}
-        {!!moving && <MoveDialog path={moving.path} onClose={() => setMoving(null)} onSubmit={(to) => confirmMove(moving, to)} />}
+        {!!moving && <MoveDialog path={moving.path} loadDirs={(d) => listDirs(target(), d)} onClose={() => setMoving(null)} onSubmit={(to) => confirmMove(moving, to)} />}
         {starsOpen && <ProfileListScreen kind="stargazers" repo={{ owner, name }} onClose={() => setStarsOpen(false)} />}
         {forksOpen && <ProfileListScreen kind="forks" repo={{ owner, name }} onClose={() => setForksOpen(false)} />}
         {ownerOpen && (
@@ -1414,6 +1424,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
             }}
           />
         )}
+        {commitsOpen && <CommitList owner={owner} name={name} token={token} onClose={() => setCommitsOpen(false)} />}
         {orionOpen && <OrionSheet owner={owner} name={name} token={token} onClose={() => setOrionOpen(false)} />}
         {!!composer && composer.kind !== 'issue' && composer.kind !== 'pr' && (
           <RepoComposer

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { View, StatusBar, Animated, Easing, useWindowDimensions, AppState } from 'react-native';
+import { View, StatusBar, Animated, Easing, useWindowDimensions, AppState, Keyboard } from 'react-native';
 import {
   loadAll,
   loadNotifs,
@@ -32,7 +32,6 @@ import { GhIncomingLinks } from './ghLinks';
 import { AboutScreen } from '../screens/AboutScreen';
 import { BoardScreen, fetchBoardNewest, loadBoardSeen, saveBoardSeen } from '../screens/BoardScreen';
 import { ExploreScreen } from '../screens/ExploreScreen';
-import { SearchDock } from '../components/SearchDock';
 import { HomeScreen } from '../screens/HomeScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
 import { RepoScreen } from '../screens/RepoScreen';
@@ -228,6 +227,8 @@ export function MainApp({ token, onLogout }) {
     }),
     []
   );
+  // Fülváltáskor a billentyűzet (a keresőé is) bezárul.
+  useEffect(() => pager.subscribe(() => Keyboard.dismiss()), [pager]);
   // Az alsó sáv feliratainak pozíciója (fül egységben). Csak váltáskor, rövid ideig fut, külön figyelő nélkül.
   const navPos = useRef(new Animated.Value(0)).current;
   useEffect(() => () => clearTimeout(settleTimer.current), []);
@@ -855,8 +856,6 @@ export function MainApp({ token, onLogout }) {
         notice={loadError}
         onCapsuleTouch={onCapsuleTouch}
       />
-      {opened[1] && <SearchDock kind="repos" pager={pager} position={position} width={width} headerH={headerH} />}
-      {opened[3] && <SearchDock kind="explore" pager={pager} position={position} width={width} headerH={headerH} />}
 
       <HeaderInsetContext.Provider value={headerH}>
       <ScreenSource name="screen" style={[sharedStyles.flex, { backgroundColor: C.bg }]}>

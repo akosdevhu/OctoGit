@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, Animated, PanResponder, Easing } from 'react-native';
+import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
 import { GlassSheen } from '../glass/GlassSheen';
+import { RIM_STOPS } from '../glass/LiquidShine';
 import { LiquidFill, useLiveGlass } from '../glass/LiquidFill';
 import { Btn } from './Btn';
 import { tr } from '../../i18n/index';
@@ -14,11 +16,36 @@ import { isM3, noBorders, partKit, themedStyles, useDepth } from '../../theme/th
 // Material 3: 40 dp-s körvonalas szegmentált gomb (1 dp keret), a kijelölt rész secondaryContainer, nincs növekedés.
 const geoFor = (m3) => ({ pad: m3 ? 0 : 4, h: m3 ? 38 : 36, grow: m3 ? 0 : 3, border: m3 ? 2 : 0 });
 
-export const SegmentedPill = React.memo(function SegmentedPill({ options, onChange, onDrag, ctl, getInit }) {
+const AnimatedRect = Animated.createAnimatedComponent(Rect);
+let rimSeq = 0;
+
+// Ugyanaz a fényperem, mint a LiquidShine, de a mérete a jelölő animált értékeiből jön (nem onLayoutból),
+// így nyúlás és összenyomódás közben sem marad le. A vászon fix méretű, csak a téglalap változik.
+function ThumbShine({ width, height, maxW, maxH }) {
+  const [id] = useState(() => `segShine${++rimSeq}`);
+  const atLeast0 = (v) => v.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: 'clamp' });
+  const rw = atLeast0(Animated.subtract(width, 1));
+  const rh = atLeast0(Animated.subtract(height, 1));
+  const radius = Animated.multiply(rh, 0.5);
+  return (
+    <Svg width={maxW} height={maxH} style={{ position: 'absolute', left: 0, top: 0 }}>
+      <Defs>
+        <LinearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+          {RIM_STOPS.map(([at, a]) => (
+            <Stop key={at} offset={at} stopColor="#fff" stopOpacity={a} />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <AnimatedRect x={0.5} y={0.5} width={rw} height={rh} rx={radius} ry={radius} fill="none" stroke={`url(#${id})`} strokeWidth={1} />
+    </Svg>
+  );
+}
+
+export const SegmentedPill = React.memo(function SegmentedPill({ options, onChange, onDrag, ctl, getInit, backdrop }) {
   const depthOn = useDepth('seg');
   const m3 = isM3('seg');
   const liquid = partKit('seg') === 'liquidglass';
-  const live = useLiveGlass(liquid);
+  const live = useLiveGlass(liquid, !!backdrop);
   const { pad: SEG_PAD, h: SEG_H, grow: baseGrow, border } = geoFor(m3);
   const SEG_GROW = liquid ? 9 : baseGrow; // üvegnél lenyomva túlnő a tálcán, mint az alsó sávon
   const hooks = useRef({ move: () => {}, rest: () => {} }).current;
@@ -103,41 +130,42 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
       onPanResponderTerminate: finish,
     })
   ).current;
+  // A jelölő magassága és szélessége: a nézet és a fényperem ugyanebből dolgozik.
+  const thumbH = Animated.subtract(grow.interpolate({ inputRange: [0, 1], outputRange: [SEG_H, SEG_H + 2 * SEG_GROW] }), squash);
+  const thumbW = Animated.add(pillW, grow.interpolate({ inputRange: [0, 1], outputRange: [0, 2 * SEG_GROW] }));
   return (
     <View style={styles.segWrap}>
       <View
-        style={[styles.segPill, m3 && styles.segPillM3, m3 && noBorders() && { borderWidth: 1, borderColor: 'transparent' }, liquid && styles.segClear, live && styles.segLive]}
+        style={[styles.segPill, m3 && styles.segPillM3, m3 && noBorders() && { borderWidth: 1, borderColor: 'transparent' }, liquid && styles.segClear, liquid && backdrop && styles.segOver, live && styles.segLive]}
         onLayout={(e) => setW(e.nativeEvent.layout.width)}
         {...pan.panHandlers}
         onTouchStart={() => animGrow(1)}
         onTouchEnd={() => animGrow(0)}
         onTouchCancel={() => animGrow(0)}
       >
-        {liquid && <LiquidFill r={22} live={live} />}
-        {segW > 0 && (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.segThumb,
-              !depthOn && FLAT_SHADOW,
-              liquid && [FLAT_SHADOW, styles.segThumbGlass],
-              {
-                top: Animated.add(
-                  grow.interpolate({ inputRange: [0, 1], outputRange: [SEG_PAD, SEG_PAD - SEG_GROW] }),
-                  Animated.multiply(squash, 0.5)
-                ),
-                height: Animated.subtract(
-                  grow.interpolate({ inputRange: [0, 1], outputRange: [SEG_H, SEG_H + 2 * SEG_GROW] }),
-                  squash
-                ),
-                left: Animated.subtract(pillL, grow.interpolate({ inputRange: [0, 1], outputRange: [0, SEG_GROW] })),
-                width: Animated.add(pillW, grow.interpolate({ inputRange: [0, 1], outputRange: [0, 2 * SEG_GROW] })),
-              },
-            ]}
-          >
-            {!liquid && <GlassSheen r={40} part="seg" size={{ w: Math.max(w, 480), h: SEG_H + 2 * SEG_GROW + 3, rest: SEG_H }} />}
-          </Animated.View>
-        )}
+        {liquid && <LiquidFill r={22} live={live} backdrop={backdrop} />}
+        {/* A jelölő függőleges helyét a középre igazítás adja (nem számolt top érték), ugyanahhoz a
+            dobozhoz képest, amit a tálca üvege is kitölt. Nyúláskor így fent és lent egyformán lóg túl. */}
+        <View pointerEvents="none" style={styles.segThumbLane}>
+          {segW > 0 && (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.segThumb,
+                !depthOn && FLAT_SHADOW,
+                liquid && [FLAT_SHADOW, styles.segThumbGlass],
+                {
+                  height: thumbH,
+                  left: Animated.subtract(pillL, grow.interpolate({ inputRange: [0, 1], outputRange: [0, SEG_GROW] })),
+                  width: thumbW,
+                },
+              ]}
+            >
+              {liquid && <ThumbShine width={thumbW} height={thumbH} maxW={w + 2 * SEG_GROW} maxH={SEG_H + 2 * SEG_GROW + 8} />}
+              {!liquid && <GlassSheen r={40} part="seg" size={{ w: Math.max(w, 480), h: SEG_H + 2 * SEG_GROW + 3, rest: SEG_H }} />}
+            </Animated.View>
+          )}
+        </View>
         {options.map((o, i) => (
           <Btn key={o.key} style={styles.segItem} onPress={() => onChange(i)} activeOpacity={0.8}>
             <Text numberOfLines={1} style={[sharedStyles.segText, m3 && styles.segTextM3]}>{tr(o.label)}</Text>
@@ -167,19 +195,15 @@ const styles = themedStyles(() => ({
     backgroundColor: C.gray,
     padding: 4,
   },
-  segClear: { backgroundColor: 'rgba(255,255,255,0.05)' },
+  segClear: { backgroundColor: 'rgba(255,255,255,0.07)' },
+  // Tartalom fölött lebegve, élő üveg nélkül: sötétebb, de áttetsző, hogy a felirat olvasható maradjon.
+  segOver: { backgroundColor: 'rgba(30,30,32,0.85)' },
   segLive: { backgroundColor: 'transparent' },
-  // A perem sima keret: a jelölővel együtt, ugyanabban a képkockában méreteződik (a rajzolt fényperem lemaradt).
-  segThumbGlass: {
-    backgroundColor: 'rgba(255,255,255,0.09)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-    borderTopColor: 'rgba(255,255,255,0.2)',
-    borderBottomColor: 'rgba(255,255,255,0.14)',
-  },
+  segThumbGlass: { backgroundColor: 'rgba(255,255,255,0.09)' },
   segPillM3: { height: 40, padding: 0, backgroundColor: noBorders() ? C.gray : 'transparent', borderWidth: 1, borderColor: C.mdBorder },
   segTextM3: { fontWeight: '500', fontSize: 14, letterSpacing: 0.1, color: C.soft },
-  segThumb: { position: 'absolute', borderRadius: 40, backgroundColor: isM3('seg') ? C.btn : C.btnHi, ...(isM3('seg') ? null : GLASS) },
+  segThumbLane: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, justifyContent: 'center', alignItems: 'flex-start' },
+  segThumb: { borderRadius: 40, backgroundColor: isM3('seg') ? C.btn : C.btnHi, ...(isM3('seg') ? null : GLASS) },
   // Saját lekerekítés: a nyomás-hullám és az állapotréteg a pirulát követi, nem téglalapot rajzol.
   segItem: { flex: 1, alignItems: 'center', justifyContent: 'center', zIndex: 2, elevation: 4, borderRadius: 40, backgroundColor: 'transparent' },
   segOnLayer: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },

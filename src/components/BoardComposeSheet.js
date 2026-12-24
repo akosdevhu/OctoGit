@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TextInput, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { MdEditor } from './editor/MdEditor';
+import { MdEditor, MdDockProvider, MdDockBar } from './editor/MdEditor';
 import { SheetGrab, useSheetDrag } from './SheetGrab';
 import { Btn } from './ui/Btn';
 import { KeyboardLift, SheetBackdrop, SheetModal, SheetScroll, SheetSurface } from './ui/SheetSurface';
@@ -24,7 +24,9 @@ export function BoardComposeSheet({ visible, editing, title, ed, ctx, onTitle, a
         <SheetSurface style={{ transform: [{ translateY: drag.y }] }} {...drag.pan.panHandlers}>
           <SheetGrab drag={drag} />
           <Text style={[sharedStyles.sheetTitle, { marginTop: 0 }]}>{editing ? T2('Bejegyzés szerkesztése', 'Edit post') : T2('Új bejegyzés', 'New post')}</Text>
-          <SheetScroll chrome={200} keyboardShouldPersistTaps="handled">
+          <MdDockProvider>
+          <MdDockBar inset={0} />
+          <SheetScroll chrome={252} keyboardShouldPersistTaps="handled">
             <Text style={sharedStyles.filterLabel}>{T2('Cím', 'Title')}</Text>
             <TextInput
               style={styles.input}
@@ -51,6 +53,7 @@ export function BoardComposeSheet({ visible, editing, title, ed, ctx, onTitle, a
             </View>
             {!!error && <Text style={sharedStyles.formError}>{tr(error)}</Text>}
           </SheetScroll>
+          </MdDockProvider>
           <Btn style={[sharedStyles.primaryBtn, { marginTop: 14 }]} onPress={onSubmit} disabled={busy}>
             {busy ? <ActivityIndicator size="small" color={C.soft} /> : <Text style={sharedStyles.primaryBtnText}>{editing ? T2('Mentés', 'Save') : T2('Közzététel', 'Publish')}</Text>}
           </Btn>

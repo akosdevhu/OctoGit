@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { StyleSheet, Pressable, Animated, View } from 'react-native';
 import { borderInset, GlassSheen } from '../glass/GlassSheen';
-import { LiquidShine, PANEL_GLASS, GlassSourceContext } from '../glass/LiquidShine';
+import { LiquidShine, outsetOf, PANEL_GLASS, GlassSourceContext } from '../glass/LiquidShine';
 import { useGlassStage } from '../glass/GlassLayer';
 import { CARD_LOOK, DIM } from '../glass/GlassCard';
 import { useWallpaper } from '../../storage/wallpaper';
@@ -231,7 +231,7 @@ export function Btn({ style: styleIn, onPress, onPressIn, onPressOut, onHoverIn,
       }
     >
       {live && (
-        <View pointerEvents="none" collapsable={false} style={[StyleSheet.absoluteFill, styles.behind]}>
+        <View pointerEvents="none" collapsable={false} style={[StyleSheet.absoluteFill, plainBorder && outsetOf(borderInset(flat)), styles.behind]}>
           <Glass pointerEvents="none" backdropSource={`${source}-wall`} theme="dark" {...CARD_LOOK} tintColor={tint} fallbackColor={tint} cornerRadius={r} style={StyleSheet.absoluteFill} />
           {/* A kijelölt (világosabb) gomb megkülönböztethető marad. */}
           {flat.backgroundColor === C.btnHi && <View style={[StyleSheet.absoluteFill, { borderRadius: r, backgroundColor: 'rgba(255,255,255,0.14)' }]} />}
@@ -239,7 +239,7 @@ export function Btn({ style: styleIn, onPress, onPressIn, onPressOut, onHoverIn,
       )}
       {children}
       {glass && <GlassSheen r={cornerOf(flat)} inset={borderInset(flat)} />}
-      {liquid && <LiquidShine r={cornerOf(flat)} />}
+      {liquid && <LiquidShine r={cornerOf(flat)} inset={plainBorder ? borderInset(flat) : null} />}
       {m3 && pressed ? (
         <View
           pointerEvents="none"

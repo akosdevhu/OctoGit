@@ -1,3 +1,4 @@
+import { MdDockProvider, MdDockBar } from '../../components/editor/MdEditor';
 import React, { useState } from 'react';
 import { View, Text, ScrollView, Platform, Animated, KeyboardAvoidingView } from 'react-native';
 import { AppModal as Modal } from '../../components/glass/GlassLayer';
@@ -66,11 +67,14 @@ export function FormShell({ overline, title, onClose, children, headerRight }) {
           </View>
           {headerRight}
         </View>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <BounceScroll contentContainerStyle={sharedStyles.repoBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            {children}
-          </BounceScroll>
-        </KeyboardAvoidingView>
+        <MdDockProvider>
+          <MdDockBar />
+          <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            <BounceScroll contentContainerStyle={sharedStyles.repoBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              {children}
+            </BounceScroll>
+          </KeyboardAvoidingView>
+        </MdDockProvider>
       </View>
       </Animated.View>
     </Modal>

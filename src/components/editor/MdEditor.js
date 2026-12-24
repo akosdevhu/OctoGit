@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useContext, useMemo } from 'react';
 import { View, Text, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from '../ui/Btn';
@@ -133,9 +133,47 @@ export function useMdEditor(initial) {
   return { text, setText, sel, setSel, forceSel, fmt, insert, ref, hist };
 }
 
+// A görgethető területen kívüli, rögzített eszköztár: a MdDockBar a görgetett rész fölé kerül,
+// a benne lévő MdEditor pedig oda küldi a gombjait, így görgetéskor sem tűnnek el.
+const DockApi = React.createContext(null);
+const DockOn = React.createContext(false);
+
+export function MdDockProvider({ children }) {
+  const fmt = useRef(null);
+  const [on, setOn] = useState(false);
+  const api = useMemo(() => ({ fmt, setOn }), []);
+  return (
+    <DockApi.Provider value={api}>
+      <DockOn.Provider value={on}>{children}</DockOn.Provider>
+    </DockApi.Provider>
+  );
+}
+
+export function MdDock({ onFmt, inset = 16 }) {
+  return (
+    <View style={{ paddingHorizontal: inset, paddingBottom: 8 }}>
+      <MdToolbar onFmt={onFmt} />
+    </View>
+  );
+}
+
+export function MdDockBar({ inset }) {
+  const api = useContext(DockApi);
+  const on = useContext(DockOn);
+  if (!api || !on) return null;
+  return <MdDock inset={inset} onFmt={(k) => api.fmt.current && api.fmt.current(k)} />;
+}
+
 export function MdEditor({ ed, placeholder, minHeight, ctx, autoFocus }) {
   const [mode, setMode] = useState('write');
   const mh = minHeight || 140;
+  const dock = useContext(DockApi);
+  if (dock) dock.fmt.current = ed.fmt;
+  useEffect(() => {
+    if (!dock || mode !== 'write') return undefined;
+    dock.setOn(true);
+    return () => dock.setOn(false);
+  }, [dock, mode]);
   return (
     <View>
       <View style={sharedStyles.mdTabRow}>
@@ -154,7 +192,7 @@ export function MdEditor({ ed, placeholder, minHeight, ctx, autoFocus }) {
       </View>
       {mode === 'write' ? (
         <View>
-          <MdToolbar onFmt={ed.fmt} />
+          {!dock && <MdToolbar onFmt={ed.fmt} />}
           <ListInput
             ref={ed.ref}
             style={[sharedStyles.editInput, { minHeight: mh, marginTop: 6 }]}
@@ -180,6 +218,107 @@ export function MdEditor({ ed, placeholder, minHeight, ctx, autoFocus }) {
 }
 
 const MD_STRIP = /^(\s*)(?:[-*+] \[[ xX]\] |[-*+] |\d+\. )/;
+
+// Sor eleji jelek (idézet, lista, feladat, címsor): a formázás ezek UTÁN kezdődik.
+const LINE_PREFIX = /^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?(?:#{1,6}[ \t]+)?/;
+const WORD_CHAR = /[^\s.,;:!?()[\]{}"'„”“`*~_<>#|/\\-]/;
+
+const INLINE_MARKS = {
+  b: { mark: '**', alt: '__', inner: /(\*\*|__)(?=\S)(.*?\S)\1/g },
+  i: { mark: '_', alt: '*', inner: /(?<![*\w])([*_])(?![*\s])(.*?[^\s*])\1(?![*\w])/g },
+  s: { mark: '~~', inner: /(~~)(?=\S)(.*?\S)~~/g },
+  code: { mark: '`' },
+};
+
+// Hány egyforma jel áll egymás mellett az i. helytől a megadott irányba.
+const runAt = (str, i, step, ch) => {
+  let n = 0;
+  while (str[i + n * step] === ch) n += 1;
+  return n;
+};
+
+// Milyen jel veszi körül a [from, to) részt kívülről? null, ha nincs ilyen formázás.
+const markAround = (str, from, to, { mark, alt }) => {
+  for (const m of [mark, alt]) {
+    if (!m) continue;
+    const n = Math.min(runAt(str, from - 1, -1, m[0]), runAt(str, to, 1, m[0]));
+    // Egy csillag (dőlt) csak páratlan sorozatban van jelen: a „**” még csak félkövér.
+    if (m.length === 1 ? n % 2 === 1 : n >= 2) return m;
+  }
+  return null;
+};
+
+// Félkövér / dőlt / áthúzott / kód. A markdown csak akkor formáz, ha a jelek közvetlenül a szöveghez
+// tapadnak és egy soron belül zárulnak, ezért soronként dolgozunk, a szóközöket kívül hagyva.
+function toggleInline(text, a, b, spec, placeholder) {
+  const { mark, inner } = spec;
+  // Kijelölés nélkül: a kurzornál lévő szót formázzuk.
+  if (a === b) {
+    while (a > 0 && WORD_CHAR.test(text[a - 1])) a -= 1;
+    while (b < text.length && WORD_CHAR.test(text[b])) b += 1;
+  }
+  // A „_” szó belsejében nem formáz (mint a GitHubon), ezért a teljes szóra terjesztjük ki.
+  if (mark === '_') {
+    while (a > 0 && WORD_CHAR.test(text[a - 1]) && WORD_CHAR.test(text[a] || '')) a -= 1;
+    while (b < text.length && WORD_CHAR.test(text[b]) && WORD_CHAR.test(text[b - 1] || '')) b += 1;
+  }
+  const parts = [];
+  let pos = a;
+  text.slice(a, b).split('\n').forEach((line) => {
+    let from = pos;
+    let to = pos + line.length;
+    pos = to + 1;
+    const lineStart = text.lastIndexOf('\n', from - 1) + 1;
+    const prefix = text.slice(lineStart).split('\n')[0].match(LINE_PREFIX)[0].length;
+    from = Math.max(from, lineStart + prefix);
+    while (from < to && /\s/.test(text[from])) from += 1;
+    while (to > from && /\s/.test(text[to - 1])) to -= 1;
+    if (from >= to) return;
+    // A kijelölésbe beleeső jelek nem számítanak a szöveghez.
+    for (const m of [spec.mark, spec.alt]) {
+      if (!m) continue;
+      const n = Math.min(runAt(text.slice(0, to), from, 1, m[0]), runAt(text.slice(from), to - from - 1, -1, m[0]));
+      if ((m.length === 1 ? n % 2 === 1 : n >= 2) && to - from > 2 * m.length) {
+        from += m.length;
+        to -= m.length;
+        break;
+      }
+    }
+    parts.push({ from, to, around: markAround(text, from, to, spec) });
+  });
+
+  if (!parts.length) {
+    const out = text.slice(0, a) + mark + placeholder + mark + text.slice(b);
+    return { text: out, start: a + mark.length, end: a + mark.length + placeholder.length };
+  }
+
+  const remove = parts.every((p) => p.around);
+  let out = '';
+  let last = 0;
+  let first = null;
+  let end = 0;
+  let outer = null; // az első jel helye a kimenetben
+  parts.forEach((p) => {
+    let core = text.slice(p.from, p.to);
+    if (outer === null) outer = out.length + p.from - (p.around ? p.around.length : 0) - last;
+    if (remove) {
+      out += text.slice(last, p.from - p.around.length) + core;
+      last = p.to + p.around.length;
+    } else if (p.around) {
+      out += text.slice(last, p.to);
+      last = p.to;
+    } else {
+      if (inner) core = core.replace(inner, '$2');
+      out += text.slice(last, p.from) + mark + core + mark;
+      last = p.to;
+    }
+    end = out.length - (!remove && !p.around ? mark.length : 0);
+    if (first === null) first = end - core.length;
+  });
+  // Több sornál a kijelölés a szélső jeleket is tartalmazza, így a gomb újabb megnyomása minden sorról leveszi őket.
+  if (!remove && parts.length > 1) return { text: out + text.slice(last), start: outer, end: out.length };
+  return { text: out + text.slice(last), start: first, end };
+}
 
 export function applyMdFormat(text, sel, kind) {
   const len = text.length;
@@ -217,17 +356,26 @@ export function applyMdFormat(text, sel, kind) {
     case 'h':
       return lines(/^#{1,6} /, (l) => `### ${l}`);
     case 'b':
-      return wrap('**', '**', tr('félkövér'));
+      return toggleInline(text, a, b, INLINE_MARKS.b, tr('félkövér'));
     case 'i':
-      return wrap('_', '_', tr('dőlt'));
+      return toggleInline(text, a, b, INLINE_MARKS.i, tr('dőlt'));
     case 's':
-      return wrap('~~', '~~', tr('szöveg'));
-    case 'code':
-      return text.slice(a, b).includes('\n') ? wrap('```\n', '\n```', tr('kód')) : wrap('`', '`', tr('kód'));
+      return toggleInline(text, a, b, INLINE_MARKS.s, tr('szöveg'));
+    case 'code': {
+      if (!text.slice(a, b).trim().includes('\n')) return toggleInline(text, a, b, INLINE_MARKS.code, tr('kód'));
+      // A kódblokk jelei csak külön sorban működnek.
+      const pre = a > 0 && text[a - 1] !== '\n' ? '\n```\n' : '```\n';
+      const post = b < len && text[b] !== '\n' && text[b - 1] !== '\n' ? '\n```\n' : '\n```';
+      return wrap(pre, post, tr('kód'));
+    }
     case 'link': {
-      const label = text.slice(a, b) || tr('szöveg');
-      const st = a + 1 + label.length + 2;
-      return { text: `${text.slice(0, a)}[${label}](url)${text.slice(b)}`, start: st, end: st + 3 };
+      // A szélső szóközök és sortörések a linken kívül maradnak.
+      const raw = text.slice(a, b);
+      const from = raw.trim() ? a + raw.length - raw.trimStart().length : a;
+      const to = raw.trim() ? b - (raw.length - raw.trimEnd().length) : b;
+      const label = text.slice(from, to).replace(/\s*\n\s*/g, ' ') || tr('szöveg');
+      const st = from + 1 + label.length + 2;
+      return { text: `${text.slice(0, from)}[${label}](url)${text.slice(to)}`, start: st, end: st + 3 };
     }
     case 'q':
       return lines(/^> /, (l) => `> ${l}`);

@@ -74,7 +74,7 @@ export function ReleaseRow({ r, latest, first, open, onPress }) {
 export function ReleasesBox({ releases, latest, onAll, onOpen, style }) {
   const cur = latest || releases[0];
   return (
-    <GlassCard as={View} style={[sharedStyles.relBox, style]}>
+    <GlassCard rimInside as={View} style={[sharedStyles.relBox, style]}>
       <Btn style={sharedStyles.relHead} onPress={onAll}>
         <Ionicons name="pricetag-outline" size={17} color={ic('pricetag-outline')} />
         <Text style={sharedStyles.relTitle}>{tr('Kiadások')}</Text>

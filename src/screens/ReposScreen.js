@@ -8,7 +8,9 @@ import { SwipeRepoCard } from '../components/SwipeRepoCard';
 import { WatchSwipe } from '../components/WatchSwipe';
 import { Chips } from '../components/ui/Chips';
 import { EmptyText } from '../components/ui/EmptyText';
-import { dockRowHeight, dockTravel } from '../components/SearchDock';
+import { SearchDock, dockRowHeight } from '../components/SearchDock';
+import { ListBackdrop } from '../components/glass/ListBackdrop';
+import { PANEL_GLASS } from '../components/glass/LiquidShine';
 import { reposDock, useDockScroll } from '../navigation/searchDock';
 import { REPO_FILTERS } from '../data/mock';
 import { useProgressive } from '../hooks/useProgressive';
@@ -33,16 +35,16 @@ const matchesFilter = (r, filter) => {
 //   onSettings    : saját repó beállításai (jobbra húzásra)
 //   onToggleWatch : figyelés ki/be (balra húzásra a figyelt repókon)
 //   onToggleStar  : csillagozás ki/be (balra húzásra a csillagozott repókon)
+const LIST_SOURCE = 'repos-list';
+
 export function ReposScreen({ repos, filter, onFilter, onOpen, onSettings, onToggleWatch, onToggleStar, refreshing, onRefresh }) {
   const hdrInset = React.useContext(HeaderInsetContext);
-  // A keresőmező a fejlécbe úszó külön rétegben van (SearchDock), a szövege a közös állapotból jön.
+  // A keresőmező (SearchDock) a sáv tetején van, a szövege a közös állapotból jön.
   const { query } = reposDock.use();
   const [swiping, setSwiping] = useState(false);
   const [restH, setRestH] = useState(46);
-  const [viewH, setViewH] = useState(0);
   const rowH = dockRowHeight();
-  const travel = dockTravel(hdrInset);
-  const { lift, scrollProps } = useDockScroll(reposDock, travel, rowH);
+  const { lift, scrollProps } = useDockScroll(reposDock, rowH);
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -99,35 +101,38 @@ export function ReposScreen({ repos, filter, onFilter, onOpen, onSettings, onTog
   };
 
   return (
-    <View style={sharedStyles.flex} onLayout={(e) => setViewH(e.nativeEvent.layout.height)}>
-      <PullScroll
-        {...scrollProps}
-        scrollEnabled={!swiping}
-        // Kevés találatnál is marad annyi görgethető hely, hogy a kereső ne ugorjon vissza gépelés közben.
-        contentContainerStyle={{ paddingBottom: 120 + BOTTOM_EXTRA, minHeight: viewH ? viewH + travel : undefined }}
-        topInset={hdrInset + rowH + restH}
-        refreshing={refreshing}
-        onRefresh={onRefresh}
-      >
-        <View style={sharedStyles.listPad}>
-          {list.length === 0 && <EmptyText>{query.trim() ? 'Nincs találat.' : 'Nincs itt semmi.'}</EmptyText>}
-          {filter === 'all'
-            ? shown.map((r, i) => {
-                const mine = isMine(r);
-                const first = i === 0 || mine !== isMine(shown[i - 1]);
-                return (
-                  <React.Fragment key={r.id}>
-                    {first && <SectionHeader title={mine ? T2('Saját repók', 'Your repos') : T2('Csillagozott és figyelt', 'Starred and watched')} />}
-                    {renderRepo(r)}
-                  </React.Fragment>
-                );
-              })
-            : shown.map(renderRepo)}
-        </View>
-      </PullScroll>
+    <View style={sharedStyles.flex}>
+      <ListBackdrop name={LIST_SOURCE}>
+        <PullScroll
+          {...scrollProps}
+          scrollEnabled={!swiping}
+          contentContainerStyle={{ paddingBottom: 120 + BOTTOM_EXTRA }}
+          topInset={hdrInset + rowH + restH}
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+        >
+          <View style={sharedStyles.listPad}>
+            {list.length === 0 && <EmptyText>{query.trim() ? 'Nincs találat.' : 'Nincs itt semmi.'}</EmptyText>}
+            {filter === 'all'
+              ? shown.map((r, i) => {
+                  const mine = isMine(r);
+                  const first = i === 0 || mine !== isMine(shown[i - 1]);
+                  return (
+                    <React.Fragment key={r.id}>
+                      {first && <SectionHeader title={mine ? T2('Saját repók', 'Your repos') : T2('Csillagozott és figyelt', 'Starred and watched')} />}
+                      {renderRepo(r)}
+                    </React.Fragment>
+                  );
+                })
+              : shown.map(renderRepo)}
+          </View>
+        </PullScroll>
+      </ListBackdrop>
       <StickyBar top={hdrInset} lift={lift}>
-        {/* A kereső helye: a sáv görgetéskor ennyit csúszik fel, így a szűrők kerülnek a helyére. */}
-        <View style={{ height: rowH }} />
+        {/* A kereső görgetéskor a sávval együtt felcsúszik a fejléc mögé. */}
+        <View style={{ height: rowH }}>
+          <SearchDock kind="repos" backdrop={PANEL_GLASS ? LIST_SOURCE : undefined} />
+        </View>
         <View onLayout={(e) => setRestH(e.nativeEvent.layout.height)}>
           <Chips options={REPO_FILTERS} value={filter} onChange={onFilter} compact />
         </View>

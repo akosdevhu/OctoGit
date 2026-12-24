@@ -37,6 +37,16 @@ async function findEntry(base, token, treeSha, path) {
   return null;
 }
 
+// Egy mappa almappáinak neve (az áthelyezés mappaválasztójához).
+export async function listDirs({ owner, name, token, branch }, dir) {
+  const url = contentsUrl(owner, name, dir).replace(/\/$/, '');
+  const list = await ghGet(`${url}${refQuery(branch)}`, token);
+  return (Array.isArray(list) ? list : [])
+    .filter((x) => x.type === 'dir')
+    .map((x) => x.name)
+    .sort((a, b) => a.localeCompare(b));
+}
+
 // Áthelyezés / átnevezés EGYETLEN commitban (a fájl tartalma nem töltődik le és fel újra).
 export async function moveFile({ owner, name, token, branch, from, to }) {
   const message = `Move ${from} to ${to}`;

@@ -71,7 +71,7 @@ export function ExploreSearchDock({ position, width, headerH }) {
         <View pointerEvents="box-none" style={[styles.window, { borderRadius: r }]} onLayout={(e) => setFieldW(e.nativeEvent.layout.width)}>
           <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: inward }] }]}>
             <View pointerEvents="none" style={[StyleSheet.absoluteFill, skin]} />
-            {liquid && <LiquidFill r={r} live={live} />}
+            {liquid && <LiquidFill r={r} live={live} shine={false} />}
             <View style={styles.content}>
               <Ionicons name="search-outline" size={18} color={ic('search-outline')} />
               {/* A beírt szöveg ne fusson a levágott részbe: felérve a mező szélessége a látható részhez igazodik. */}
@@ -97,8 +97,16 @@ export function ExploreSearchDock({ position, width, headerH }) {
               </View>
             </View>
           </Animated.View>
+          {/* A fényperem egyszer rajzolódik ki: itt a jobb oldali ívig, onnantól a lenti zárórész folytatja. */}
+          {liquid && (
+            <View pointerEvents="none" style={[styles.shineClip, { right: r }]}>
+              <Animated.View style={[styles.shineField, { width: fieldW, transform: [{ translateX: inward }] }]}>
+                <LiquidShine r={r} />
+              </Animated.View>
+            </View>
+          )}
           {/* A mező jobb oldali íve kicsúszik az ablakból, ezért a keretét itt, állva rajzoljuk meg. */}
-          <View pointerEvents="none" style={[styles.cap, { width: r + 1 }]}>
+          <View pointerEvents="none" style={[styles.cap, { width: liquid ? r : r + 1 }]}>
             <View style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: fieldW }}>
               {liquid ? <LiquidShine r={r} /> : <View style={[StyleSheet.absoluteFill, skin, styles.capSkin]} />}
             </View>
@@ -140,6 +148,8 @@ const styles = themedStyles(() => {
     skinGlass: { backgroundColor: 'rgba(255,255,255,0.07)', borderColor: 'transparent' },
     skinLive: { backgroundColor: 'transparent' },
     capSkin: { backgroundColor: 'transparent' },
+    shineClip: { position: 'absolute', top: 0, bottom: 0, left: 0, overflow: 'hidden' },
+    shineField: { position: 'absolute', top: 0, bottom: 0, left: 0 },
     cap: { position: 'absolute', top: 0, bottom: 0, right: 0, overflow: 'hidden' },
     content: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: M3 ? 16 : 12, paddingRight: 12, gap: M3 ? 12 : 8 },
     inputBox: { flex: 1, alignSelf: 'stretch' },

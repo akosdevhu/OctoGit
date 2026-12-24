@@ -6,7 +6,7 @@ import { GlassLib } from '../../lib/optional';
 // iOS-szerű Liquid Glass fényperem: a fény átlósan (bal felülről) éri az üveget, ezért a bal felső és a
 // szemközti jobb alsó sarok csillog, a másik két sarok felé a fény szinte teljesen elhal.
 // [hely az átlón (0 = bal fent, 1 = jobb lent), fehér átlátszatlansága]
-const RIM_STOPS = [
+export const RIM_STOPS = [
   [0, 0.2],
   [0.2, 0.09],
   [0.5, 0.02],
@@ -14,9 +14,12 @@ const RIM_STOPS = [
   [1, 0.15],
 ];
 
+// Az abszolút gyerek a kereten BELÜL kezdődik: ennyivel kell kitolni, hogy a fényperem pontosan az elem szélén fusson.
+export const outsetOf = (inset) => (inset ? { top: -inset.t, left: -inset.l, right: -inset.r, bottom: -inset.b } : null);
+
 let shineSeq = 0;
 
-export const LiquidShine = React.memo(function LiquidShine({ r = 14 }) {
+export const LiquidShine = React.memo(function LiquidShine({ r = 14, inset, k = 1 }) {
   const [id] = React.useState(() => `liquidShine${++shineSeq}`);
   const [size, setSize] = React.useState(null);
   const onLayout = (e) => {
@@ -40,7 +43,7 @@ export const LiquidShine = React.memo(function LiquidShine({ r = 14 }) {
   );
 
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill} onLayout={onLayout}>
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, outsetOf(inset)]} onLayout={onLayout}>
       {!!size && size.w > 4 && size.h > 4 && (
         <Svg width={size.w} height={size.h}>
           <Defs>
@@ -51,7 +54,7 @@ export const LiquidShine = React.memo(function LiquidShine({ r = 14 }) {
             </LinearGradient>
           </Defs>
           {/* csak egy vékony fényvonal, belső derengés nélkül */}
-          {rim(1, 1)}
+          {rim(1, k)}
         </Svg>
       )}
     </View>

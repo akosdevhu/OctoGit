@@ -10,9 +10,12 @@ import { StickyBar } from '../components/StickyBar';
 import { WatchSwipe } from '../components/WatchSwipe';
 import { Btn } from '../components/ui/Btn';
 import { EmptyText } from '../components/ui/EmptyText';
-import { dockRowHeight, dockTravel } from '../components/SearchDock';
+import { SearchDock, dockRowHeight } from '../components/SearchDock';
 import { exploreDock, useDockScroll } from '../navigation/searchDock';
 import { SegmentedPill } from '../components/ui/SegmentedPill';
+import { LiquidShine, PANEL_GLASS } from '../components/glass/LiquidShine';
+import { solidFilter, SOLID_OFF } from '../components/ui/Chips';
+import { ListBackdrop } from '../components/glass/ListBackdrop';
 import { EXPLORE_VIEWS } from '../data/explore';
 import { useProgressive } from '../hooks/useProgressive';
 import { T2, tr } from '../i18n/index';
@@ -30,9 +33,11 @@ import { fmt, fmtDate } from '../utils/format';
 import { themedStyles } from '../theme/theme';
 import { GlassCard } from '../components/glass/GlassCard';
 
+const LIST_SOURCE = 'explore-list';
+
 export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleStar, onToggleWatch, onOpen }) {
   const hdrInset = React.useContext(HeaderInsetContext);
-  // A keresőmező a fejlécbe úszó külön rétegben van (SearchDock), a szövege a közös állapotból jön.
+  // A keresőmező (SearchDock) a sáv tetején van, a szövege a közös állapotból jön.
   const { query } = exploreDock.use();
   const [filter, setFilter] = useState('activity');
   const [range, setRange] = useState('week');
@@ -70,9 +75,7 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
   useEffect(() => {
     exploreDock.set({ onFilter: () => setFilterOpen(true) });
   }, []);
-  const travel = dockTravel(hdrInset);
-  const [viewH, setViewH] = useState(0);
-  const { lift, scrollProps } = useDockScroll(exploreDock, travel, rowH);
+  const { lift, scrollProps } = useDockScroll(exploreDock, rowH);
 
   const pageX = useRef(new Animated.Value(0)).current;
   const posRef = useRef(0);
@@ -338,9 +341,16 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
     barExtra = (
       <View style={styles.kindRow}>
         {KINDS.map(([k, label, icon]) => (
-          <Btn key={k} style={[styles.kindChip, searchKind === k && styles.kindChipOn]} onPress={() => setSearchKind(k)} activeOpacity={0.8}>
+          <Btn
+            key={k}
+            noGlass={solidFilter()}
+            style={[styles.kindChip, searchKind === k && styles.kindChipOn, solidFilter() && SOLID_OFF, solidFilter() && searchKind === k && styles.kindChipSolidOn]}
+            onPress={() => setSearchKind(k)}
+            activeOpacity={0.8}
+          >
             <Ionicons name={icon} size={15} color={searchKind === k ? C.text : C.muted} />
             <Text style={[styles.kindText, searchKind === k && { color: C.text }]}>{label}</Text>
+            {solidFilter() && <LiquidShine r={SQ} />}
           </Btn>
         ))}
       </View>
@@ -377,7 +387,7 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
       </>
     );
   } else {
-    barExtra = <SegmentedPill options={EXPLORE_VIEWS} onChange={settle} ctl={segCtl} getInit={segInit} />;
+    barExtra = <SegmentedPill options={EXPLORE_VIEWS} onChange={settle} ctl={segCtl} getInit={segInit} backdrop={PANEL_GLASS ? LIST_SOURCE : undefined} />;
     body = (
       <>
         <View
@@ -428,21 +438,24 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
   }
 
   return (
-    <View style={sharedStyles.flex} onLayout={(e) => setViewH(e.nativeEvent.layout.height)}>
-      <PullScroll
-        {...scrollProps}
-        scrollEnabled={!swiping}
-        contentContainerStyle={{ paddingBottom: 120 + BOTTOM_EXTRA, minHeight: viewH ? viewH + travel : undefined }}
-        // A lista beljebb kezdése állandó (nyitott keresővel számolva), így összehúzódáskor nem ugrik a tartalom.
-        topInset={hdrInset + rowH + restH}
-        refreshing={filter === 'activity' ? evLoading : loading}
-        onRefresh={refresh}
-      >
-        {body}
-      </PullScroll>
+    <View style={sharedStyles.flex}>
+      <ListBackdrop name={LIST_SOURCE}>
+        <PullScroll
+          {...scrollProps}
+          scrollEnabled={!swiping}
+          contentContainerStyle={{ paddingBottom: 120 + BOTTOM_EXTRA }}
+          topInset={hdrInset + rowH + restH}
+          refreshing={filter === 'activity' ? evLoading : loading}
+          onRefresh={refresh}
+        >
+          {body}
+        </PullScroll>
+      </ListBackdrop>
       <StickyBar top={hdrInset} lift={lift}>
-        {/* A kereső helye: a sáv görgetéskor ennyit csúszik fel, így a váltó kerül a helyére. */}
-        <View style={{ height: rowH }} />
+        {/* A kereső görgetéskor a sávval együtt felcsúszik a fejléc mögé. */}
+        <View style={{ height: rowH }}>
+          <SearchDock kind="explore" backdrop={PANEL_GLASS ? LIST_SOURCE : undefined} />
+        </View>
         <View onLayout={(e) => setRestH(e.nativeEvent.layout.height)}>{barExtra}</View>
       </StickyBar>
       <FilterSheet
@@ -475,6 +488,7 @@ const styles = themedStyles(() => {
   kindRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6 },
   kindChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.btn, ...GLASS, borderRadius: SQ, paddingHorizontal: 14, paddingVertical: 8 },
   kindChipOn: { backgroundColor: 'rgba(56,139,253,0.25)' },
+  kindChipSolidOn: { backgroundColor: 'rgba(32,58,96,0.98)' },
   kindText: { color: C.muted, fontSize: 13.5, fontWeight: '700' },
   feedSearchType: { color: C.muted, fontSize: 13, marginTop: 2 },
   feedSearchNote: { color: C.muted, fontSize: 12.5, paddingHorizontal: 18, paddingVertical: 10 },

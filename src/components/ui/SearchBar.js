@@ -9,6 +9,8 @@ import { PaperLib } from '../../lib/optional';
 import { isM3, partKit, themedStyles } from '../../theme/theme';
 import { LiquidFill, useLiveGlass } from '../glass/LiquidFill';
 
+const FIELD_BORDER = { t: 1, l: 1, r: 1, b: 1 };
+
 export function SearchBar({ value, onChange, placeholder, style }) {
   const liquid = partKit('search') === 'liquidglass';
   const live = useLiveGlass(liquid);
@@ -28,7 +30,7 @@ export function SearchBar({ value, onChange, placeholder, style }) {
   }
   return (
     <View style={[styles.search, liquid && styles.searchGlass, live && styles.searchLive, style]}>
-      {liquid && <LiquidFill r={SH.field} live={live} />}
+      {liquid && <LiquidFill r={SH.field} live={live} inset={isM3('search') ? null : FIELD_BORDER} />}
       <Ionicons name="search-outline" size={18} color={ic('search-outline')} />
       <TextInput
         style={styles.searchInput}

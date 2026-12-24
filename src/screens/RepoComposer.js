@@ -3,7 +3,7 @@ import { View, Text, TextInput, Platform, ActivityIndicator, KeyboardAvoidingVie
 import { AppModal as Modal } from '../components/glass/GlassLayer';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from '../components/AppAlert';
-import { applyMdFormat, HistoryBtns, MdToolbar, useTextHistory } from '../components/editor/MdEditor';
+import { applyMdFormat, HistoryBtns, MdDock, useTextHistory } from '../components/editor/MdEditor';
 import { Btn } from '../components/ui/Btn';
 import { FluidSwitch } from '../components/ui/FluidSwitch';
 import { RELEASE_FILE_MAX, UPLOAD_FILE_MAX, UPLOAD_FILES_MAX } from '../config/constants';
@@ -750,6 +750,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
           </View>
           {hist && <HistoryBtns h={hist} />}
         </View>
+        {kind === 'release' && mode === 'write' && <MdDock onFmt={applyFormat} />}
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <BounceScroll contentContainerStyle={sharedStyles.repoBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {(kind === 'file' || kind === 'folder') && (
@@ -868,7 +869,6 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
                 </View>
                 {mode === 'write' ? (
                   <View>
-                    <MdToolbar onFmt={applyFormat} />
                     <ListInput
                       ref={notesRef}
                       style={[sharedStyles.editInput, { minHeight: 160, marginTop: 6 }]}

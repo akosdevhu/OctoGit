@@ -1,8 +1,9 @@
 import React from 'react';
 import { View, StyleSheet, Dimensions } from 'react-native';
 import { GlassLib } from '../../lib/optional';
-import { LiquidShine, PANEL_GLASS, GlassSourceContext } from './LiquidShine';
+import { LiquidShine, outsetOf, PANEL_GLASS, GlassSourceContext } from './LiquidShine';
 import { useGlassStage } from './GlassLayer';
+import { borderInset } from './GlassSheen';
 import { useWallpaper } from '../../storage/wallpaper';
 import { C } from '../../theme/colors';
 import { partKit } from '../../theme/theme';
@@ -21,7 +22,12 @@ export const CARD_LOOK = {
 // Liquid Glass témában minden kártya megkapja a fénylő peremet (háttérképpel és nélküle is).
 // Az élő üveg csak háttérkép mellett jön hozzá. Más témában pontosan az "as" elem.
 // Az üveg csak a háttérképet mintavételezi (a GlassStage "-wall" forrását), a többi kártyát nem.
-export function GlassCard({ as: Tag = View, style, children, ...rest }) {
+// A széles kártyákon a hosszú élek miatt ugyanaz a perem erősebbnek hat, mint a kis gombokon, ezért halványabb.
+const WIDE_RIM_K = 0.6;
+
+// rimInside: az overflow: 'hidden' kártyák levágják a kereten futó fényperemet, ezért ott a kereten belül,
+// a tartalom fölé rajzoljuk.
+export function GlassCard({ as: Tag = View, style, children, rimInside, ...rest }) {
   // Gombként használt kártya: a gomb ne tegyen rá még egy üvegréteget.
   if (Tag === Btn) rest.noGlass = true;
   const hasWallpaper = !!useWallpaper().uri;
@@ -42,11 +48,12 @@ export function GlassCard({ as: Tag = View, style, children, ...rest }) {
   const flat = StyleSheet.flatten(style) || {};
   const r = flat.borderRadius || 0;
   const Glass = GlassLib.AndroidGlassView;
+  const plainBorder = !flat.borderColor || flat.borderColor === C.gray || String(flat.borderColor).startsWith('rgba(255,255,255');
   const clear = {
     // A jelentést hordozó egyedi színek (pl. fontos értesítés) megmaradnak.
     // Élő üvegnél a kártya saját színe eltűnik, háttérkép nélkül megmarad.
     ...(live && flat.backgroundColor === C.card ? { backgroundColor: 'transparent' } : null),
-    ...(!flat.borderColor || flat.borderColor === C.gray || String(flat.borderColor).startsWith('rgba(255,255,255')
+    ...(plainBorder
       ? { borderColor: 'transparent', borderTopColor: 'transparent' }
       : null),
     elevation: 0,
@@ -54,7 +61,7 @@ export function GlassCard({ as: Tag = View, style, children, ...rest }) {
   };
   return (
     <Tag {...rest} style={[style, clear]}>
-      <View pointerEvents="none" style={StyleSheet.absoluteFill} onLayout={onSize}>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, plainBorder && outsetOf(borderInset(flat))]} onLayout={onSize}>
         {live && (
           <View collapsable={false} style={StyleSheet.absoluteFill}>
             {tall ? (
@@ -64,9 +71,10 @@ export function GlassCard({ as: Tag = View, style, children, ...rest }) {
             )}
           </View>
         )}
-        <LiquidShine r={r} />
+        {!rimInside && <LiquidShine r={r} />}
       </View>
       {children}
+      {rimInside && <LiquidShine r={Math.max(0, r - (flat.borderWidth || 0))} k={WIDE_RIM_K} />}
     </Tag>
   );
 }
