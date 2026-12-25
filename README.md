@@ -72,6 +72,14 @@ Combining a refined interface with repository management, editing capabilities, 
 |:---:|:---:|:---:|
 | <img src="screenshots/liquid-glass/home.png" width="100%" /> | <img src="screenshots/liquid-glass/repos.png" width="100%" /> | <img src="screenshots/liquid-glass/explore.png" width="100%" /> |
 
+<div align="center">
+
+| Repository View |
+|:---:|
+| <img src="screenshots/repository-details.png" width="50%" alt="Repository Details" /> |
+
+</div>
+
 ## Design Philosophy
 
 OctoGit is built around three principles:
