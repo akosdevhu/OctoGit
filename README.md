@@ -36,6 +36,23 @@ Combining a refined interface with repository management, editing capabilities, 
 
 **A complete GitHub workspace, designed for mobile.**
 
+## Latest OTA update
+
+Release information
+
+- Previous version: v0.6.1
+- Latest version: v0.6.2
+- Release date: December 29, 2026
+
+What's new?
+
+- New Liquid Glass header and navbar – An updated design for a cleaner, more modern look.
+- User Guide – A new user manual to help you discover and use even the hidden features of OctoGit.
+- README badge icons fixed – Improved badge icon rendering in the README.
+- Unified UI – A more consistent design throughout the app.
+- Animation refinements – Fine-tuned animations for a smoother experience.
+
+
 ## Features
 
 | Feature | Description |
