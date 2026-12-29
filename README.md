@@ -76,7 +76,7 @@ Combining a refined interface with repository management, editing capabilities, 
 
 | Repository View |
 |:---:|
-| <img src="screenshots/repository-details.png" width="50%" alt="Repository Details" /> |
+| <img src="screenshots/repository-details.png" width="100%" alt="Repository Details" /> |
 
 </div>
 
