@@ -40,17 +40,20 @@ Combining a refined interface with repository management, editing capabilities, 
 
 Release information
 
-- Previous version: v0.6.1
-- Latest version: v0.6.2
-- Release date: December 29, 2026
+- Previous version: v0.6.2
+- Latest version: v0.6.3
+- Release date: January 1, 2027
 
 What's new?
 
-- New Liquid Glass header and navbar – An updated design for a cleaner, more modern look.
-- User Guide – A new user manual to help you discover and use even the hidden features of OctoGit.
-- README badge icons fixed – Improved badge icon rendering in the README.
-- Unified UI – A more consistent design throughout the app.
-- Animation refinements – Fine-tuned animations for a smoother experience.
+- File & Image Uploads – Upload files and images directly to Issues and Pull Requests.
+- Page Refresh Button – Manually refresh Issues and Pull Requests to check for updates.
+- Feedback & Bug Reporting – Send feedback and report bugs directly from Settings, with new Issue templates.
+- Repository Icons – Automatic icon detection from source code, with the option to disable detection or set custom icons.
+- Liquid Glass Design – Frosted Glass elements have been replaced with Liquid Glass, including filter buttons.
+- Improved Appearance Without Glass Effects – Elements now use black backgrounds when glass effects are disabled.
+- Redesigned Theme Editor – A simpler interface with a real-time preview.
+- Updated Scrollbar – A refreshed scrollbar for a more consistent experience.
 
 
 ## Features
