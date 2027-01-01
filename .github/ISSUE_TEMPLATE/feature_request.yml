@@ -1,29 +1,29 @@
-name: "Funkciókérés / Feature request"
-description: "Ötlet vagy új funkció / An idea or a new feature"
+name: "Feature request"
+description: "An idea or a new feature"
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: "Milyen problémát oldana meg? / What problem would it solve?"
+      label: "What problem would it solve?"
     validations:
       required: true
   - type: textarea
     id: solution
     attributes:
-      label: "Mit szeretnél? / What would you like?"
+      label: "What would you like?"
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: "Más lehetőségek / Alternatives"
+      label: "Alternatives"
   - type: textarea
     id: extra
     attributes:
-      label: "Egyéb, képek / Anything else, images"
+      label: "Anything else, images"
   - type: input
     id: version
     attributes:
-      label: "App verzió / App version"
+      label: "App version"
