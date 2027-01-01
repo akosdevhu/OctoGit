@@ -3,6 +3,7 @@ import { View, Text, Platform, Pressable, Animated, PanResponder } from 'react-n
 import { Ionicons } from '@expo/vector-icons';
 import { GlassSheen } from '../components/glass/GlassSheen';
 import { LiquidShine } from '../components/glass/LiquidShine';
+import { useGlassOff, AMOLED } from '../storage/glassOff';
 import { CUR_LANG, tr } from '../i18n/index';
 import { GlassLib, PaperLib } from '../lib/optional';
 import { C } from '../theme/colors';
@@ -407,6 +408,7 @@ const GLASS_OK = Platform.OS === 'android' && Platform.Version >= 33 && !!(Glass
 function GlassNav({ onSelect, unread, getPos, onScrubEnd, pager, width }) {
   const fixed = useFixedBottom((BOTTOM_EXTRA > 0 ? BOTTOM_EXTRA : 0) + 24, width);
   const Glass = GlassLib.AndroidGlassView;
+  const off = useGlassOff();
   const [index, setIndex] = useState(() => clamp(Math.round(getPos ? getPos() : 0), 0, TABS.length - 1));
   useEffect(() => {
     setIndex(clamp(Math.round(pager.get()), 0, TABS.length - 1));
@@ -538,6 +540,19 @@ function GlassNav({ onSelect, unread, getPos, onScrubEnd, pager, width }) {
       e: [{ translateX: Animated.multiply(tx, -1) }],
     };
   }, [tabW]);
+  // A kijelölő alatti fehér ikon és felirat eltűnik, különben átütne a zöld mögül. A jelölő közepéhez kötött,
+  // így húzás és koppintás közben is követi, és a jelölőn kívüli gombok fehérek maradnak.
+  const baseOpacity = useMemo(() => {
+    const w = Math.max(1, tabW);
+    const center = Animated.multiply(Animated.add(edgeL, edgeR), 0.5);
+    return TABS.map((_, i) =>
+      center.interpolate({
+        inputRange: [(i - 0.6) * w, (i - 0.15) * w, (i + 0.15) * w, (i + 0.6) * w],
+        outputRange: [1, 0, 0, 1],
+        extrapolate: 'clamp',
+      })
+    );
+  }, [tabW]);
   const box = { position: 'absolute', left: 0, top: 0, width: M, height: H };
   const shape = [box, { borderRadius: H / 2, overflow: 'hidden' }];
   const content = (t, icon, color) => (
@@ -557,7 +572,21 @@ function GlassNav({ onSelect, unread, getPos, onScrubEnd, pager, width }) {
     <View style={[styles.floatWrap, fixed.style]} onLayout={fixed.onLayout} pointerEvents={fixed.touch}>
       {/* Külön nézetben, különben a natív üveg a fényperem fölé rajzolódik. */}
       <View pointerEvents="none" collapsable={false} style={styles.glassBg}>
-        <Glass backdropSource="screen" theme="dark" cornerRadius={32} style={styles.glassBg} />
+        {/* Színezés és színtelítés-erősítés nélkül, mint a fejléc üvege: nem kap zöldes árnyalatot. */}
+        {off ? (
+          <View style={[styles.glassBg, { borderRadius: 32, backgroundColor: AMOLED }]} />
+        ) : (
+          <Glass
+            backdropSource="screen"
+            theme="dark"
+            tintColor="transparent"
+            fallbackColor="transparent"
+            blurRadius={4}
+            uniforms={{ saturation: 1 }}
+            cornerRadius={32}
+            style={styles.glassBg}
+          />
+        )}
       </View>
       <LiquidShine r={32} />
       {/* A gombok nem az üveg gyerekei, hanem fölötte lévő testvérréteg (magasabb elevation). */}
@@ -583,11 +612,11 @@ function GlassNav({ onSelect, unread, getPos, onScrubEnd, pager, width }) {
             accessibilityRole="tab"
             accessibilityState={{ selected: i === index }}
           >
-            {content(t, t.icon, C.muted)}
+            <Animated.View style={[styles.glassContent, { opacity: baseOpacity[i] }]}>{content(t, t.icon, C.text)}</Animated.View>
           </Pressable>
         ))}
       </View>
-      {/* Fehér másolat a jelölő alakjára vágva: az ikonnak csak az a része fehér, amit a jelölő már elért. */}
+      {/* Zöld másolat a jelölő alakjára vágva: az ikonnak csak az a része zöld, amit a jelölő már elért. */}
       <Animated.View pointerEvents="none" style={[shape, styles.glassTop, { transform: v.a }]}>
         <Animated.View style={[shape, { transform: v.b }]}>
           <Animated.View style={[box, { transform: v.c }]}>
@@ -595,7 +624,7 @@ function GlassNav({ onSelect, unread, getPos, onScrubEnd, pager, width }) {
               <Animated.View style={{ position: 'absolute', left: 0, top: 9, width: tabW * TABS.length, height: 56, flexDirection: 'row', transform: v.e }}>
                 {TABS.map((t) => (
                   <View key={t.key} style={styles.glassItem}>
-                    {content(t, t.iconActive, C.text)}
+                    {content(t, t.iconActive, C.accent)}
                   </View>
                 ))}
               </Animated.View>
@@ -620,6 +649,7 @@ const styles = themedStyles(() => ({
   glassMoving: { borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.09)' },
   glassItem: { flex: 1, height: 56, alignItems: 'center', justifyContent: 'center', gap: 2 },
   glassTop: { left: 4, top: -5, zIndex: 2, elevation: 13 },
+  glassContent: { alignItems: 'center', gap: 2 },
   glassLabel: { color: C.text, fontSize: 11, fontWeight: '600' },
   floatWrap: { position: 'absolute', left: 16, right: 16 },
   floatShadow: {

@@ -1,0 +1,43 @@
+name: "Hibajelentés / Bug report"
+description: "Valami nem úgy működik, ahogy kellene / Something isn't working"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: "Mi történt? / What happened?"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Lépések a megismétléshez / Steps to reproduce"
+      placeholder: "1. …\n2. …\n3. …"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Mit vártál? / What did you expect?"
+  - type: input
+    id: version
+    attributes:
+      label: "App verzió / App version"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: "Eszköz és rendszer / Device and OS"
+      placeholder: "Pixel 8, Android 15"
+  - type: input
+    id: theme
+    attributes:
+      label: "Téma / Theme"
+      placeholder: "Original, Minimal, Material 3, Liquid Glass, saját / custom"
+  - type: textarea
+    id: media
+    attributes:
+      label: "Képernyőkép, videó, hibaüzenet / Screenshots, video, logs"
+      description: "Ne tölts fel tokent vagy személyes adatot. / Do not include tokens or personal data."

@@ -3,6 +3,8 @@ import { View, Text, TextInput, ScrollView, ActivityIndicator } from 'react-nati
 import { AppModal as Modal } from '../../components/glass/GlassLayer';
 import { appAlert } from '../../components/AppAlert';
 import { HistoryBtns, MdEditor, useMdEditor } from '../../components/editor/MdEditor';
+import { AttachButtons } from '../../components/editor/AttachButtons';
+import { ATTACH_BRANCH } from '../../services/attachments';
 import { Btn } from '../../components/ui/Btn';
 import { FluidSwitch } from '../../components/ui/FluidSwitch';
 import { T2, tr } from '../../i18n/index';
@@ -76,6 +78,9 @@ function ThreadForm({ kind, owner, name, token, info, canPush, ctx, template, on
   const [err, setErr] = useState('');
   const alive = useRef(true);
   const [type, setType] = useState(null);
+  const [uploading, setUploading] = useState(0);
+  const onUploading = (d) => alive.current && setUploading((n) => n + d);
+  const target = { owner, name, token, canPush, isPrivate: !!(info && info.private) };
 
   useEffect(() => {
     alive.current = true;
@@ -91,7 +96,7 @@ function ThreadForm({ kind, owner, name, token, info, canPush, ctx, template, on
   useEffect(() => {
     if (isPr) {
       ghGetAll(`${base}/branches`, token, 3)
-        .then((l) => alive.current && setBranches(l.map((b) => b.name)))
+        .then((l) => alive.current && setBranches(l.map((b) => b.name).filter((b) => b !== ATTACH_BRANCH)))
         .catch(() => {});
     } else if (canPush) {
       ghGetAll(`${base}/labels`, token, 3)
@@ -154,6 +159,10 @@ function ThreadForm({ kind, owner, name, token, info, canPush, ctx, template, on
 
   const create = async () => {
     if (busy) return;
+    if (uploading) {
+      setErr(T2('Várd meg, amíg a feltöltés befejeződik.', 'Wait for the upload to finish.'));
+      return;
+    }
     const t = title.trim();
     if (!t) {
       setErr('Adj meg egy címet.');
@@ -308,11 +317,25 @@ function ThreadForm({ kind, owner, name, token, info, canPush, ctx, template, on
             touchedFields.current = true;
             setValues((cur) => cur.map((x, k) => (k === i ? v : x)));
           }}
+          target={target}
+          onBusy={onUploading}
+          onAttach={(i, file) => {
+            touchedFields.current = true;
+            setValues((cur) =>
+              cur.map((x, k) => {
+                if (k !== i) return x;
+                if (Array.isArray(x)) return [...x, file];
+                const prev = x.replace(/\n+$/, '');
+                return prev ? `${prev}\n\n${file.md}` : file.md;
+              })
+            );
+          }}
         />
       ) : (
         <View>
         <Text style={sharedStyles.editLabel}>{tr('Leírás')}</Text>
         <MdEditor ed={ed} ctx={ctx} minHeight={180} placeholder={isPr ? 'Mit változtat ez a pull request?' : 'Írd le a problémát vagy az ötletet…'} />
+        <AttachButtons target={target} onBusy={onUploading} onAdd={(f) => ed.insert(f.md)} />
         </View>
       )}
 

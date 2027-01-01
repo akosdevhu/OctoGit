@@ -8,6 +8,7 @@ import { applyCurLang, CUR_LANG, deviceLang, LangContext } from './i18n/index';
 import { MainApp } from './navigation/MainApp';
 import { clearHttpCache } from './services/httpCache';
 import { clearSnapshot } from './storage/snapshot';
+import { clearAutoRepoIcons } from './storage/repoIcons';
 import { LoginScreen } from './screens/LoginScreen';
 import { loadLangPref, saveLangPref } from './storage/prefs';
 import { sharedStyles } from './styles/shared';
@@ -87,6 +88,7 @@ export function AppRoot() {
     // A másik fiók adata (gyorsítótár, mentett kezdőadat) nem szivároghat át.
     clearHttpCache();
     clearSnapshot();
+    clearAutoRepoIcons();
     setToken(null);
     setStatus('out');
   }, []);

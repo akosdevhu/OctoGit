@@ -38,21 +38,20 @@ function releaseImage(md) {
 }
 
 export async function fetchReleaseFeed(token, starredNames) {
+  // Kisbetűs kulccsal szűrjük a duplákat. A feliratot az ExploreScreen adja, mindig az aktuális állapotból.
   const src = new Map();
-  (await frequentRepos()).forEach((k) => src.set(k, 'frequent'));
-  // A csillagozott előbb kap címkét, mint a figyelt: a GitHub sok repót magától figyeltté tesz, ezért a "Figyelt" címke félrevezető lenne.
-  (starredNames || []).forEach((k) => {
-    if (!src.has(k)) src.set(k, 'starred');
-  });
+  const add = (k) => {
+    if (k && !src.has(k.toLowerCase())) src.set(k.toLowerCase(), k);
+  };
+  (await frequentRepos()).forEach(add);
+  (starredNames || []).forEach(add);
   try {
     const watched = await ghGetAll('/user/subscriptions', token, 2);
-    watched.forEach((r) => {
-      if (r && r.full_name && !src.has(r.full_name)) src.set(r.full_name, 'watching');
-    });
+    watched.forEach((r) => add(r && r.full_name));
   } catch (e) {
     if (e && e.status === 401) throw e;
   }
-  const keys = Array.from(src.keys()).slice(0, REL_REPO_CAP);
+  const keys = Array.from(src.values()).slice(0, REL_REPO_CAP);
   if (!keys.length) return [];
 
   const chunks = [];
@@ -112,7 +111,6 @@ export async function fetchReleaseFeed(token, starredNames) {
               at,
               t,
               pre: !!n.isPrerelease,
-              source: src.get(k),
             });
           });
         });

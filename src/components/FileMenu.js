@@ -7,37 +7,41 @@ import { GlassPortal, useGlassStage } from './glass/GlassLayer';
 import { T2 } from '../i18n/index';
 import { C, SH } from '../theme/colors';
 import { isM3, themedStyles, partKit, W } from '../theme/theme';
+import { useGlassOff, AMOLED } from '../storage/glassOff';
 
 const MENU_W = 220;
-const MENU_H = 162;
 
 // Egy fájl hárompontos menüje: a ⋯ gomb alatt (ha ott nem fér el, fölötte) nyílik.
-export function FileMenu({ anchor, onClose, onPick }) {
+export function FileMenu({ anchor, onClose, onPick, items: custom }) {
   const { height: H } = useWindowDimensions();
   const stage = useGlassStage();
   const liquid = partKit('dialog') === 'liquidglass';
+  const off = useGlassOff();
   const p = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(p, { toValue: 1, duration: 160, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [p]);
 
-  const below = anchor.y + anchor.h + 4;
-  const up = below + MENU_H > H - 24;
-  const top = up ? Math.max(40, anchor.y - MENU_H - 4) : below;
-  const items = [
+  // Saját menüpontokkal (`items`) más helyen is használható, ugyanezzel a kinézettel.
+  const items = custom || [
     { k: 'edit', icon: 'create-outline', label: T2('Szerkesztés', 'Edit') },
     { k: 'move', icon: 'arrow-redo-outline', label: T2('Áthelyezés', 'Move') },
     { k: 'delete', icon: 'trash-outline', label: T2('Törlés', 'Delete'), danger: true },
   ];
+  const menuH = items.length * 48 + 18;
+  const below = anchor.y + anchor.h + 4;
+  const up = below + menuH > H - 24;
+  const top = up ? Math.max(40, anchor.y - menuH - 4) : below;
 
   const menu = (
     <View style={[StyleSheet.absoluteFill, styles.layer]}>
-      <Pressable style={[StyleSheet.absoluteFill, styles.scrim]} onPress={onClose} />
+      <Pressable style={[StyleSheet.absoluteFill, styles.scrim, liquid && styles.scrimLiquid]} onPress={onClose} />
       <Animated.View
         style={[
           styles.menu,
           liquid && styles.menuLiquid,
           liquid && PANEL_GLASS && styles.menuGlass,
+          liquid && off && !PANEL_GLASS && { backgroundColor: AMOLED },
           { top, opacity: p, transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [up ? 8 : -8, 0] }) }] },
         ]}
       >
@@ -59,6 +63,8 @@ const styles = themedStyles(() => {
   return {
     layer: { zIndex: 50, elevation: 50 },
     scrim: { backgroundColor: 'rgba(0,0,0,0.25)' },
+    // Üvegnél csak enyhe sötétítés, hogy a nyitó gomb X-e világos maradjon.
+    scrimLiquid: { backgroundColor: 'rgba(0,0,0,0.1)' },
     menu: {
       position: 'absolute',
       right: 24,

@@ -1,9 +1,10 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, ScrollView, Platform, ActivityIndicator, Keyboard, Dimensions, Animated, Easing } from 'react-native';
-import { AppModal as Modal } from '../components/glass/GlassLayer';
+import { View, Text, TextInput, ScrollView, Platform, ActivityIndicator, Keyboard, Dimensions, Animated, Easing, StatusBar } from 'react-native';
+import { RepoPagesContext, SlideModal, withSlide } from '../components/PageModal';
 import { Ionicons } from '@expo/vector-icons';
 import { starRepo, unstarRepo } from '../../github';
 import { AddMenu } from '../components/AddMenu';
+import { MorphIcon, OpenMenuContext } from '../components/ui/MorphIcon';
 import { FileMenu } from '../components/FileMenu';
 import { MoveDialog } from '../components/MoveDialog';
 import { deleteFile, moveFile, listDirs } from '../services/fileOps';
@@ -50,7 +51,7 @@ import { trackRepoView } from '../storage/views';
 import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
-import { toBase64 } from '../utils/base64';
+import { fromBase64, toBase64 } from '../utils/base64';
 import { errText } from '../utils/errors';
 import { fmt } from '../utils/format';
 import { openExternal } from '../utils/links';
@@ -61,11 +62,14 @@ import { ListInput } from '../components/editor/ListInput';
 import { GhNavContext, makeGo } from '../navigation/ghNav';
 import { Wallpaper } from '../components/Wallpaper';
 import { GlassCard } from '../components/glass/GlassCard';
+import { FlatRimContext } from '../components/glass/LiquidShine';
+import { GlassTop, HeadBtn, glassTopHeight, liquidHead, useBackdropName } from '../components/glass/GlassTop';
+import { ListBackdrop } from '../components/glass/ListBackdrop';
 
 // Lusta betöltés: a csillagozók listája maga is repó- és profilképernyőket nyit, így nincs körkörös import.
 const ProfileListScreen = lazyScreen(() => require('./ProfileListScreen').ProfileListScreen);
 
-export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fromOwner, onRepoSaved, onRepoDeleted }) {
+function RepoScreenBase({ repo, token, onClose, starredSet, onToggleStar, fromOwner, onRepoSaved, onRepoDeleted }) {
   const { owner, name } = repo || {};
   const me = useMe();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -172,6 +176,11 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
   }, []);
   const [kbPad, setKbPad] = useState(0);
   const wrapRef = useRef(null);
+  // Liquid Glass módban nincs fejlécsáv: a tartalom a lebegő üvegelemek mögött görög.
+  const liquid = liquidHead();
+  const backdrop = useBackdropName();
+  const headTop = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 8 : 52;
+  const topInsetRef = useRef(0);
   const scrollYRef = useRef(0);
   const viewHRef = useRef(0);
   const editBlockY = useRef(0);
@@ -231,7 +240,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     const caretY = editBlockY.current + editWrapY.current + editInputY.current + 12 + (lines - 1) * 18;
     const y = scrollYRef.current;
     if (caretY + 18 + 28 > y + vh) sc.scrollTo({ y: Math.max(0, caretY + 18 + 28 - vh), animated: false });
-    else if (caretY - 28 < y) sc.scrollTo({ y: Math.max(0, caretY - 28), animated: false });
+    else if (caretY - 28 < y + topInsetRef.current) sc.scrollTo({ y: Math.max(0, caretY - 28 - topInsetRef.current), animated: false });
   }, []);
 
   const loadDir = useCallback(
@@ -243,6 +252,20 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
       setEditing(false);
       setRelView(null);
       setFilesView(false);
+      // A README a fájllistával egyszerre töltődik. A tartalma már az első válaszban benne van (1 MB-ig).
+      if (p === '') {
+        const rid = ++rseq.current;
+        ghGet(`/repos/${owner}/${name}/readme`, token)
+          .then(async (meta) => {
+            const t =
+              meta.encoding === 'base64' && meta.content
+                ? fromBase64(meta.content)
+                : String(await ghGet(`/repos/${owner}/${name}/contents/${encPath(meta.path)}`, token, true));
+            if (rid === rseq.current)
+              setReadme({ name: meta.name, path: meta.path, text: t.slice(0, FILE_MAX_CHARS), full: t.length <= FILE_MAX_CHARS });
+          })
+          .catch(() => rid === rseq.current && setReadme(null));
+      }
       try {
         const list = await ghGet(`/repos/${owner}/${name}/contents/${encPath(p)}`, token);
         if (id !== seq.current) return;
@@ -252,16 +275,6 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
         });
         setEntries(arr);
         setPath(p);
-        if (p === '') {
-          const rid = ++rseq.current;
-          ghGet(`/repos/${owner}/${name}/readme`, token)
-            .then(async (meta) => {
-              const t = String(await ghGet(`/repos/${owner}/${name}/contents/${encPath(meta.path)}`, token, true));
-              if (rid === rseq.current)
-                setReadme({ name: meta.name, path: meta.path, text: t.slice(0, FILE_MAX_CHARS), full: t.length <= FILE_MAX_CHARS });
-            })
-            .catch(() => rid === rseq.current && setReadme(null));
-        }
       } catch (e) {
         if (id === seq.current) setError(errText(e));
       } finally {
@@ -283,7 +296,10 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     setPath('');
     setEntries([]);
     setReadme(null);
-    setReleases([]);
+    // A már egyszer látott kiadások azonnal megjelennek, a friss lista a háttérben jön.
+    const relKey = `${token}|${owner}/${name}`;
+    const cachedRel = relCache.get(relKey);
+    setReleases(cachedRel || []);
     setRelView(null);
     setOrionOpen(false);
     setFile(null);
@@ -293,10 +309,19 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     ghGet(`/repos/${owner}/${name}`, token)
       .then((d) => alive && setInfo(d))
       .catch(() => {});
+    let fullRel = false;
+    if (!cachedRel) {
+      // Gyors előzetes kérés: a legfrissebb kiadás hamarabb látszik, mint a teljes lista.
+      ghGet(`/repos/${owner}/${name}/releases?per_page=1`, token)
+        .then((d) => alive && !fullRel && Array.isArray(d) && setReleases(d))
+        .catch(() => {});
+    }
     ghGet(`/repos/${owner}/${name}/releases?per_page=20`, token)
       .then((d) => {
         if (!alive) return;
         const l = Array.isArray(d) ? d : [];
+        fullRel = true;
+        relCache.set(relKey, l);
         setReleases(l);
         if (repo.relId && l.some((r) => r.id === repo.relId)) setRelView({ all: true, id: repo.relId });
         else if (repo.relTag && l.some((r) => r.tag_name === repo.relTag)) {
@@ -618,7 +643,7 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
   const openRelFromBox = (id) => {
     setRelView({ all: true, id });
     setTimeout(() => {
-      if (scrollRef.current) scrollRef.current.scrollTo({ y: Math.max(0, (segY.current[id] || 0) + (relPos.current[id] || 0) + 8), animated: false });
+      if (scrollRef.current) scrollRef.current.scrollTo({ y: Math.max(0, (segY.current[id] || 0) + (relPos.current[id] || 0) + 8 - topInsetRef.current), animated: false });
     }, 80);
   };
 
@@ -867,484 +892,507 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
     else setOwnerOpen(true);
   };
 
-  return (
-    <Modal animationType="slide" onRequestClose={goBack} statusBarTranslucent>
-      <GhNavContext.Provider value={go}>
-      <View style={sharedStyles.repoWrap}>
-        <Wallpaper />
-        <View style={sharedStyles.repoHead}>
-          <Btn style={sharedStyles.roundBtn} onPress={goBack}>
-            <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
-          </Btn>
-          <View style={{ flex: 1 }}>
-            <Text style={sharedStyles.repoOver} numberOfLines={1}>
-              <Text onPress={editing ? undefined : openOwner}>{owner}</Text>
-              {!isRoot && (
-                <>
-                  /
-                  <Text onPress={editing ? undefined : () => loadDir('')}>{name}</Text>
-                  {file ? `/${file.path}` : !relView && !filesView && path ? `/${path}` : ''}
-                </>
-              )}
-            </Text>
-            <Text style={sharedStyles.repoTitle} numberOfLines={1}>{title}</Text>
-          </View>
-          {editing ? (
+  const overPath = (
+    <>
+        <Text onPress={editing ? undefined : openOwner}>{owner}</Text>
+        {!isRoot && (
+          <>
+            /
+            <Text onPress={editing ? undefined : () => loadDir('')}>{name}</Text>
+            {file ? `/${file.path}` : !relView && !filesView && path ? `/${path}` : ''}
+          </>
+        )}
+    </>
+  );
+  const headRight = editing ? (
             <>
-              <HistoryBtns h={draftHist} />
-              <Btn style={[sharedStyles.roundBtn, saving && { opacity: 0.5 }]} onPress={save}>
+              <HistoryBtns h={draftHist} Button={HeadBtn} />
+              <HeadBtn style={[sharedStyles.roundBtn, saving && { opacity: 0.5 }]} onPress={save}>
                 {saving ? (
                   <ActivityIndicator size="small" color={C.muted} />
                 ) : (
                   <Ionicons name="checkmark" size={21} color={ic('checkmark')} />
                 )}
-              </Btn>
+              </HeadBtn>
             </>
           ) : (
             <>
               {canEditFile && (
-                <Btn style={sharedStyles.roundBtn} onPress={() => beginEdit(file)}>
+                <HeadBtn style={sharedStyles.roundBtn} onPress={() => beginEdit(file)}>
                   <Ionicons name="create-outline" size={19} color={ic('create-outline')} />
-                </Btn>
+                </HeadBtn>
               )}
               {showPlus && (
                 <View ref={plusRef} collapsable={false}>
-                  <Btn style={sharedStyles.roundBtn} onPress={relView ? () => setComposer({ kind: 'release', dir: '' }) : openMenu}>
-                    <Ionicons name="add" size={22} color={ic('add')} />
-                  </Btn>
+                  <HeadBtn style={sharedStyles.roundBtn} onPress={relView ? () => setComposer({ kind: 'release', dir: '' }) : openMenu}>
+                    <MorphIcon name="add" open={menuOpen} size={22} color={ic('add')} />
+                  </HeadBtn>
                 </View>
               )}
               {showSettings && (
-                <Btn style={sharedStyles.roundBtn} onPress={() => setSettingsOpen(true)}>
+                <HeadBtn style={sharedStyles.roundBtn} onPress={() => setSettingsOpen(true)}>
                   <Ionicons name="settings-outline" size={19} color={ic('settings-outline')} />
-                </Btn>
+                </HeadBtn>
               )}
-              <Btn style={sharedStyles.roundBtn} onPress={() => openExternal(relView ? `${url}/releases` : url)}>
+              <HeadBtn style={sharedStyles.roundBtn} onPress={() => openExternal(relView ? `${url}/releases` : url)}>
                 <Ionicons name="open-outline" size={19} color={ic('open-outline')} />
-              </Btn>
+              </HeadBtn>
             </>
-          )}
-        </View>
+          );
+  // Szerkesztéskor a formázó sáv a fejléc alatt áll, ilyenkor a lista alatta kezdődik.
+  const dockShown = editing && isMd && editMode === 'write';
+  topInsetRef.current = liquid && !dockShown ? glassTopHeight(headTop) : 0;
+  const wrapBody = (body) => (liquid ? <ListBackdrop name={backdrop}>{body}</ListBackdrop> : body);
 
-        {editing && isMd && editMode === 'write' && <MdDock onFmt={applyEditFormat} />}
+  return (
+    <SlideModal animationType="slide" onRequestClose={goBack} statusBarTranslucent>
+      <RepoPagesContext.Provider value={true}>
+      <GhNavContext.Provider value={go}>
+      <View style={[sharedStyles.repoWrap, liquid && { paddingTop: 0 }]}>
+        <Wallpaper />
+        {!liquid && (
+          <View style={sharedStyles.repoHead}>
+            <Btn style={sharedStyles.roundBtn} onPress={goBack}>
+              <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
+            </Btn>
+            <View style={{ flex: 1 }}>
+              <Text style={sharedStyles.repoOver} numberOfLines={1}>
+                {overPath}
+              </Text>
+              <Text style={sharedStyles.repoTitle} numberOfLines={1}>{title}</Text>
+            </View>
+            {headRight}
+          </View>
+        )}
 
-        <View
-          ref={wrapRef}
-          collapsable={false}
-          style={{ flex: 1, paddingBottom: kbPad }}
-          onLayout={(e) => {
-            viewHRef.current = e.nativeEvent.layout.height;
-          }}
-        >
-          <PullScroll
-            ref={scrollRef}
-            scrollEnabled={!watchSwiping}
-            contentContainerStyle={sharedStyles.repoBody}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            onScroll={(e) => {
-              scrollYRef.current = e.nativeEvent.contentOffset.y;
-            }}
-            scrollEventThrottle={Platform.OS === 'ios' ? 16 : undefined}
-            onRefresh={refreshRepo}
-            pullDisabled={editing}
-            chipInset={16}
-          >
-            {!file && !path && !relView && !filesView && (
-              <WatchSwipe item={repo} watched={watching} onToggleWatch={toggleWatchHere} onSwipeLock={setWatchSwiping} capBottom={16}>
-                <GlassCard as={View} style={styles.repoInfo}>
-                  <View style={sharedStyles.rowCenter}>
-                    <Btn style={[sharedStyles.rowCenter, { flexShrink: 1, marginRight: 12 }]} onPress={openOwner}>
-                      {avatar ? (
-                        <NetImage uri={avatar} size={24} style={styles.repoAvatar} />
-                      ) : (
-                        <View style={[sharedStyles.ownerAvatar, { width: 22, height: 22, borderRadius: 11 }]}>
-                          <Text style={sharedStyles.ownerAvatarText}>{String(owner || '?')[0].toUpperCase()}</Text>
-                        </View>
-                      )}
-                      <Text style={styles.repoOwnerLink} numberOfLines={1}>{owner}</Text>
-                    </Btn>
-                    <Ionicons
-                      name={isPrivate ? 'lock-closed-outline' : 'book-outline'}
-                      size={16}
-                      color={ic(isPrivate ? 'lock-closed-outline' : 'book-outline')}
-                    />
-                    {!!isPrivate && <Text style={styles.repoVis}>{tr('Privát')}</Text>}
-                    <View style={{ flex: 1 }} />
-                    <StarButton starred={!!starred} onPress={toggleStarHere} style={styles.repoStarBtn} />
-                  </View>
-                  {!!desc && <AText style={styles.repoDesc}>{desc}</AText>}
-                  <View style={styles.repoStats}>
-                    {(!!lang || stars != null || forks != null || !!(info && info.default_branch)) && (
-                      // Kapszula: a koppintható statisztikák egy csoportban, rövid elválasztókkal.
-                      <GlassCard as={View} style={styles.repoCapsule}>
-                        <View style={styles.repoCapsuleRow}>
-                        {[
-                          !!lang && (
-                            // A kódnyelv csak információ, nem koppintható.
-                            <View key="lang" style={styles.repoSeg}>
-                              <Text style={styles.repoSegNum} numberOfLines={1}>
-                                {lang}
-                              </Text>
+        <FlatRimContext.Provider value={true}>
+        {wrapBody(
+          <>
+            {dockShown && (
+              <View style={liquid && { paddingTop: glassTopHeight(headTop) }}>
+                <MdDock onFmt={applyEditFormat} />
+              </View>
+            )}
+
+            <View
+              ref={wrapRef}
+              collapsable={false}
+              style={{ flex: 1, paddingBottom: kbPad }}
+              onLayout={(e) => {
+                viewHRef.current = e.nativeEvent.layout.height;
+              }}
+            >
+              <PullScroll
+                ref={scrollRef}
+                scrollEnabled={!watchSwiping}
+                contentContainerStyle={sharedStyles.repoBody}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                onScroll={(e) => {
+                  scrollYRef.current = e.nativeEvent.contentOffset.y;
+                }}
+                scrollEventThrottle={Platform.OS === 'ios' ? 16 : undefined}
+                onRefresh={refreshRepo}
+                pullDisabled={editing}
+                chipInset={16}
+                topInset={topInsetRef.current}
+              >
+                {!file && !path && !relView && !filesView && (
+                  <WatchSwipe item={repo} watched={watching} onToggleWatch={toggleWatchHere} onSwipeLock={setWatchSwiping} capBottom={16}>
+                    <GlassCard noShine as={View} style={styles.repoInfo}>
+                      <View style={sharedStyles.rowCenter}>
+                        <Btn style={[sharedStyles.rowCenter, { flexShrink: 1, marginRight: 12 }]} onPress={openOwner}>
+                          {avatar ? (
+                            <NetImage uri={avatar} size={24} style={styles.repoAvatar} />
+                          ) : (
+                            <View style={[sharedStyles.ownerAvatar, { width: 22, height: 22, borderRadius: 11 }]}>
+                              <Text style={sharedStyles.ownerAvatarText}>{String(owner || '?')[0].toUpperCase()}</Text>
                             </View>
-                          ),
-                          stars != null && (
-                            // A csillagok számára koppintva megnyílik, hogy ki csillagozta a repót.
-                            <Btn key="stars" style={[styles.repoSeg, styles.repoSegSm]} onPress={() => setStarsOpen(true)} activeOpacity={0.55}>
-                              <Ionicons name="star" size={14} color={ic('star')} />
-                              <Text style={styles.repoSegNum}>{fmt(stars + starDelta)}</Text>
-                            </Btn>
-                          ),
-                          forks != null && (
-                            // A forkok számára koppintva megnyílik, hogy ki forkolta a repót.
-                            <Btn key="forks" style={[styles.repoSeg, styles.repoSegSm]} onPress={() => setForksOpen(true)} activeOpacity={0.55}>
-                              <Ionicons name="git-network-outline" size={14} color={ic('git-network-outline')} />
-                              <Text style={styles.repoSegNum}>{fmt(forks)}</Text>
-                            </Btn>
-                          ),
-                          !!(info && info.default_branch) && (
-                            // Az ágra koppintva lefelé kinyílik az ágak listája a kapszulán belül.
-                            <Btn key="branch" style={[styles.repoSeg]} onPress={toggleBranches} activeOpacity={0.55}>
-                              <Ionicons name="git-branch-outline" size={14} color={ic('git-branch-outline')} />
-                              <Text style={styles.repoSegNum} numberOfLines={1}>
-                                {info.default_branch}
-                              </Text>
-                              <Animated.View style={{ transform: [{ rotate: brProg.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) }] }}>
-                                <Ionicons name="chevron-down" size={11} color={C.muted} />
-                              </Animated.View>
-                            </Btn>
-                          ),
-                        ]
-                          .filter(Boolean)
-                          .map((seg, i) =>
-                            i === 0 ? (
-                              seg
-                            ) : (
-                              <React.Fragment key={seg.key}>
-                                <View style={styles.repoSegSep} />
-                                {seg}
-                              </React.Fragment>
-                            ),
                           )}
-                        </View>
-                        {brMounted && (
-                          <BranchPanel
-                            open={branchesOpen}
-                            prog={brProg}
-                            onClosed={() => setBrMounted(false)}
-                            list={branches}
-                            loading={branchesLoading}
-                            err={branchesErr}
-                            defaultBranch={info && info.default_branch}
-                            owner={owner}
-                            name={name}
-                            onRetry={loadBranches}
-                          />
+                          <Text style={styles.repoOwnerLink} numberOfLines={1}>{owner}</Text>
+                        </Btn>
+                        {!!isPrivate && <Text style={styles.repoVis}>{tr('Privát')}</Text>}
+                        <View style={{ flex: 1 }} />
+                        <StarButton starred={!!starred} onPress={toggleStarHere} style={styles.repoStarBtn} />
+                      </View>
+                      {!!desc && <AText style={styles.repoDesc}>{desc}</AText>}
+                      <View style={styles.repoStats}>
+                        {(!!lang || stars != null || forks != null || !!(info && info.default_branch)) && (
+                          // Kapszula: a koppintható statisztikák egy csoportban, rövid elválasztókkal.
+                          <GlassCard noShine as={View} style={styles.repoCapsule}>
+                            <View style={styles.repoCapsuleRow}>
+                            {[
+                              !!lang && (
+                                // A kódnyelv csak információ, nem koppintható.
+                                <View key="lang" style={styles.repoSeg}>
+                                  <Text style={styles.repoSegNum} numberOfLines={1}>
+                                    {lang}
+                                  </Text>
+                                </View>
+                              ),
+                              stars != null && (
+                                // A csillagok számára koppintva megnyílik, hogy ki csillagozta a repót.
+                                <Btn key="stars" style={[styles.repoSeg, styles.repoSegSm]} onPress={() => setStarsOpen(true)} activeOpacity={0.55}>
+                                  <Ionicons name="star" size={14} color={ic('star')} />
+                                  <Text style={styles.repoSegNum}>{fmt(stars + starDelta)}</Text>
+                                </Btn>
+                              ),
+                              forks != null && (
+                                // A forkok számára koppintva megnyílik, hogy ki forkolta a repót.
+                                <Btn key="forks" style={[styles.repoSeg, styles.repoSegSm]} onPress={() => setForksOpen(true)} activeOpacity={0.55}>
+                                  <Ionicons name="git-network-outline" size={14} color={ic('git-network-outline')} />
+                                  <Text style={styles.repoSegNum}>{fmt(forks)}</Text>
+                                </Btn>
+                              ),
+                              !!(info && info.default_branch) && (
+                                // Az ágra koppintva lefelé kinyílik az ágak listája a kapszulán belül.
+                                <Btn key="branch" style={[styles.repoSeg]} onPress={toggleBranches} activeOpacity={0.55}>
+                                  <Ionicons name="git-branch-outline" size={14} color={ic('git-branch-outline')} />
+                                  <Text style={styles.repoSegNum} numberOfLines={1}>
+                                    {info.default_branch}
+                                  </Text>
+                                  <Animated.View style={{ transform: [{ rotate: brProg.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) }] }}>
+                                    <Ionicons name="chevron-down" size={11} color={C.muted} />
+                                  </Animated.View>
+                                </Btn>
+                              ),
+                            ]
+                              .filter(Boolean)
+                              .map((seg, i) =>
+                                i === 0 ? (
+                                  seg
+                                ) : (
+                                  <React.Fragment key={seg.key}>
+                                    <View style={styles.repoSegSep} />
+                                    {seg}
+                                  </React.Fragment>
+                                ),
+                              )}
+                            </View>
+                            {brMounted && (
+                              <BranchPanel
+                                open={branchesOpen}
+                                prog={brProg}
+                                onClosed={() => setBrMounted(false)}
+                                list={branches}
+                                loading={branchesLoading}
+                                err={branchesErr}
+                                defaultBranch={info && info.default_branch}
+                                owner={owner}
+                                name={name}
+                                onRetry={loadBranches}
+                              />
+                            )}
+                          </GlassCard>
                         )}
+                      </View>
+                    </GlassCard>
+                  </WatchSwipe>
+                )}
+
+                {loading && <ActivityIndicator color={C.muted} style={{ marginVertical: 24 }} />}
+                {!!error && (
+                  <View style={{ alignItems: 'center', paddingVertical: 20 }}>
+                    <Text style={sharedStyles.errorBanner}>{tr(error)}</Text>
+                    <Btn style={sharedStyles.primaryBtn} onPress={() => openExternal(url)}>
+                      <Text style={sharedStyles.primaryBtnText}>{tr('Megnyitás GitHubon')}</Text>
+                    </Btn>
+                  </View>
+                )}
+
+                {!!relView && !error && (
+                  <View>
+                    <Btn style={styles.orionBtn} onPress={() => setOrionOpen(true)}>
+                      <Ionicons name="storefront-outline" size={18} color="#fff" />
+                      <Text style={styles.orionText}>{T2('Küldés az Orion Store-ba', 'Send to Orion Store')}</Text>
+                    </Btn>
+                    {releases.length === 0 && (
+                      <GlassCard noShine rimInside as={View} style={sharedStyles.relBox}>
+                        <Text style={sharedStyles.repoNote}>{tr('Még nincs kiadás.')}</Text>
                       </GlassCard>
                     )}
-                  </View>
-                </GlassCard>
-              </WatchSwipe>
-            )}
-
-            {loading && <ActivityIndicator color={C.muted} style={{ marginVertical: 24 }} />}
-            {!!error && (
-              <View style={{ alignItems: 'center', paddingVertical: 20 }}>
-                <Text style={sharedStyles.errorBanner}>{tr(error)}</Text>
-                <Btn style={sharedStyles.primaryBtn} onPress={() => openExternal(url)}>
-                  <Text style={sharedStyles.primaryBtnText}>{tr('Megnyitás GitHubon')}</Text>
-                </Btn>
-              </View>
-            )}
-
-            {!!relView && !error && (
-              <View>
-                <Btn style={styles.orionBtn} onPress={() => setOrionOpen(true)}>
-                  <Ionicons name="storefront-outline" size={18} color="#fff" />
-                  <Text style={styles.orionText}>{T2('Küldés az Orion Store-ba', 'Send to Orion Store')}</Text>
-                </Btn>
-                {releases.length === 0 && (
-                  <GlassCard rimInside as={View} style={sharedStyles.relBox}>
-                    <Text style={sharedStyles.repoNote}>{tr('Még nincs kiadás.')}</Text>
-                  </GlassCard>
-                )}
-                {(() => {
-                  const segs = [];
-                  releases.forEach((r) => {
-                    const open = relView.id === r.id;
-                    const last = segs[segs.length - 1];
-                    if (!open && last && !last.open) last.items.push(r);
-                    else segs.push({ open, items: [r] });
-                  });
-                  return segs.map((sg) => (
-                    <GlassCard rimInside as={View}
-                      key={sg.items[0].id}
-                      style={sharedStyles.relBox}
-                      onLayout={(e) => {
-                        sg.items.forEach((r) => {
-                          segY.current[r.id] = e.nativeEvent.layout.y;
-                        });
-                      }}
-                    >
-                      {sg.items.map((r, k) => (
-                        <View
-                          key={r.id}
+                    {(() => {
+                      const segs = [];
+                      releases.forEach((r) => {
+                        const open = relView.id === r.id;
+                        const last = segs[segs.length - 1];
+                        if (!open && last && !last.open) last.items.push(r);
+                        else segs.push({ open, items: [r] });
+                      });
+                      return segs.map((sg) => (
+                        <GlassCard noShine rimInside as={View}
+                          key={sg.items[0].id}
+                          style={sharedStyles.relBox}
                           onLayout={(e) => {
-                            relPos.current[r.id] = e.nativeEvent.layout.y;
+                            sg.items.forEach((r) => {
+                              segY.current[r.id] = e.nativeEvent.layout.y;
+                            });
                           }}
                         >
-                          <ReleaseRow
-                            r={r}
-                            latest={!!latestRel && latestRel.id === r.id}
-                            first={k === 0}
-                            open={sg.open}
-                            onPress={() => setRelView({ all: true, id: sg.open ? null : r.id })}
-                          />
-                          {sg.open && (
-                            <View style={styles.relOpenBody}>
-                              <ReleaseDetail
-                                hideHead
+                          {sg.items.map((r, k) => (
+                            <View
+                              key={r.id}
+                              onLayout={(e) => {
+                                relPos.current[r.id] = e.nativeEvent.layout.y;
+                              }}
+                            >
+                              <ReleaseRow
                                 r={r}
                                 latest={!!latestRel && latestRel.id === r.id}
-                                repoUrl={url}
-                                ctx={ctx}
-                                onEdit={
-                                  canPush
-                                    ? () => setComposer({ kind: 'release', rel: r, isLatest: !!latestRel && latestRel.id === r.id })
-                                    : undefined
-                                }
+                                first={k === 0}
+                                open={sg.open}
+                                onPress={() => setRelView({ all: true, id: sg.open ? null : r.id })}
                               />
+                              {sg.open && (
+                                <View style={styles.relOpenBody}>
+                                  <ReleaseDetail
+                                    hideHead
+                                    r={r}
+                                    latest={!!latestRel && latestRel.id === r.id}
+                                    repoUrl={url}
+                                    ctx={ctx}
+                                    onEdit={
+                                      canPush
+                                        ? () => setComposer({ kind: 'release', rel: r, isLatest: !!latestRel && latestRel.id === r.id })
+                                        : undefined
+                                    }
+                                  />
+                                </View>
+                              )}
                             </View>
-                          )}
-                        </View>
-                      ))}
-                    </GlassCard>
-                  ));
-                })()}
-              </View>
-            )}
-
-            {!!file && editing && (
-              <View onLayout={(e) => { editBlockY.current = e.nativeEvent.layout.y; }}>
-                <Text style={sharedStyles.editLabel}>{tr('Commit üzenet')}</Text>
-                <TextInput
-                  style={sharedStyles.commitInput}
-                  value={commitMsg}
-                  onChangeText={setCommitMsg}
-                  placeholder={`Update ${file.name}`}
-                  placeholderTextColor={C.dim}
-                />
-                <Text style={sharedStyles.editLabel}>{tr('Tartalom')}</Text>
-                {isMd && (
-                  <View style={[sharedStyles.segRow, { marginTop: 0 }]}>
-                    <Btn style={[sharedStyles.seg, editMode === 'write' && sharedStyles.segOn]} onPress={() => setEditMode('write')}>
-                      <Text style={sharedStyles.segText}>{tr('Írás')}</Text>
-                    </Btn>
-                    <Btn
-                      style={[sharedStyles.seg, editMode === 'preview' && sharedStyles.segOn]}
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        setEditMode('preview');
-                      }}
-                    >
-                      <Text style={sharedStyles.segText}>{tr('Előnézet')}</Text>
-                    </Btn>
+                          ))}
+                        </GlassCard>
+                      ));
+                    })()}
                   </View>
                 )}
-                {isMd && editMode === 'preview' ? (
-                  <GlassCard as={View} style={[styles.ghBox, { minHeight: 200 }]}>
-                    {draft.trim() ? (
-                      <GhReadme
-                        owner={owner}
-                        name={name}
-                        path={file.path}
-                        token={token}
-                        isPrivate={!!isPrivate}
-                        branch={info && info.default_branch}
-                        text={draft}
-                        ctx={ctx}
-                        scrollRef={scrollRef}
-                      />
-                    ) : (
-                      <Text style={sharedStyles.repoNote}>{tr('Nincs mit előnézni.')}</Text>
-                    )}
-                  </GlassCard>
-                ) : (
-                  <View onLayout={(e) => { editWrapY.current = e.nativeEvent.layout.y; }}>
-                    <ListInput
-                      ref={editRef}
-                      style={[sharedStyles.editInput, isMd && { marginTop: 6 }]}
-                      value={draft}
-                      onChangeText={setDraft}
-                      selection={editForceSel || undefined}
-                      onLayout={(e) => {
-                        editInputY.current = e.nativeEvent.layout.y;
-                        editInputW.current = e.nativeEvent.layout.width;
-                      }}
-                      onSelectionChange={(e) => {
-                        setEditSel(e.nativeEvent.selection);
-                        ensureCaretVisible(draft, e.nativeEvent.selection.end);
-                      }}
-                      multiline
-                      scrollEnabled={false}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      spellCheck={false}
-                      textAlignVertical="top"
+
+                {!!file && editing && (
+                  <View onLayout={(e) => { editBlockY.current = e.nativeEvent.layout.y; }}>
+                    <Text style={sharedStyles.editLabel}>{tr('Commit üzenet')}</Text>
+                    <TextInput
+                      style={sharedStyles.commitInput}
+                      value={commitMsg}
+                      onChangeText={setCommitMsg}
+                      placeholder={`Update ${file.name}`}
+                      placeholderTextColor={C.dim}
                     />
-                  </View>
-                )}
-                {!!saveErr && <Text style={sharedStyles.errorBanner}>{tr(saveErr)}</Text>}
-                <Btn style={[sharedStyles.primaryBtn, saving && { opacity: 0.6 }]} onPress={save}>
-                  <Text style={sharedStyles.primaryBtnText}>{tr(saving ? 'Mentés…' : 'Mentés a GitHubra')}</Text>
-                </Btn>
-              </View>
-            )}
-
-            {!!file && !editing && !loading && !error && (
-              <View>
-                {!!file.msg && <Text style={sharedStyles.repoNote}>{tr(file.msg)}</Text>}
-                {file.kind === 'image' && <FileImage uri={file.uri} />}
-                {file.kind === 'text' && (
-                  <View>
+                    <Text style={sharedStyles.editLabel}>{tr('Tartalom')}</Text>
                     {isMd && (
-                      <View style={sharedStyles.segRow}>
-                        <Btn style={[sharedStyles.seg, !rawView && sharedStyles.segOn]} onPress={() => setRawView(false)}>
-                          <Text style={sharedStyles.segText}>{tr('Előnézet')}</Text>
+                      <View style={[sharedStyles.segRow, { marginTop: 0 }]}>
+                        <Btn style={[sharedStyles.seg, editMode === 'write' && sharedStyles.segOn]} onPress={() => setEditMode('write')}>
+                          <Text style={sharedStyles.segText}>{tr('Írás')}</Text>
                         </Btn>
-                        <Btn style={[sharedStyles.seg, rawView && sharedStyles.segOn]} onPress={() => setRawView(true)}>
-                          <Text style={sharedStyles.segText}>{tr('Forrás')}</Text>
+                        <Btn
+                          style={[sharedStyles.seg, editMode === 'preview' && sharedStyles.segOn]}
+                          onPress={() => {
+                            Keyboard.dismiss();
+                            setEditMode('preview');
+                          }}
+                        >
+                          <Text style={sharedStyles.segText}>{tr('Előnézet')}</Text>
                         </Btn>
                       </View>
                     )}
-                    {isMd && !rawView ? (
-                      <GlassCard rimInside as={View} style={styles.ghBox}>
+                    {isMd && editMode === 'preview' ? (
+                      <GlassCard noShine as={View} style={[styles.ghBox, { minHeight: 200 }]}>
+                        {draft.trim() ? (
+                          <GhReadme
+                            owner={owner}
+                            name={name}
+                            path={file.path}
+                            token={token}
+                            isPrivate={!!isPrivate}
+                            branch={info && info.default_branch}
+                            text={draft}
+                            ctx={ctx}
+                            scrollRef={scrollRef}
+                          />
+                        ) : (
+                          <Text style={sharedStyles.repoNote}>{tr('Nincs mit előnézni.')}</Text>
+                        )}
+                      </GlassCard>
+                    ) : (
+                      <View onLayout={(e) => { editWrapY.current = e.nativeEvent.layout.y; }}>
+                        <ListInput
+                          ref={editRef}
+                          style={[sharedStyles.editInput, isMd && { marginTop: 6 }]}
+                          value={draft}
+                          onChangeText={setDraft}
+                          selection={editForceSel || undefined}
+                          onLayout={(e) => {
+                            editInputY.current = e.nativeEvent.layout.y;
+                            editInputW.current = e.nativeEvent.layout.width;
+                          }}
+                          onSelectionChange={(e) => {
+                            setEditSel(e.nativeEvent.selection);
+                            ensureCaretVisible(draft, e.nativeEvent.selection.end);
+                          }}
+                          multiline
+                          scrollEnabled={false}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          spellCheck={false}
+                          textAlignVertical="top"
+                        />
+                      </View>
+                    )}
+                    {!!saveErr && <Text style={sharedStyles.errorBanner}>{tr(saveErr)}</Text>}
+                    <Btn style={[sharedStyles.primaryBtn, saving && { opacity: 0.6 }]} onPress={save}>
+                      <Text style={sharedStyles.primaryBtnText}>{tr(saving ? 'Mentés…' : 'Mentés a GitHubra')}</Text>
+                    </Btn>
+                  </View>
+                )}
+
+                {!!file && !editing && !loading && !error && (
+                  <View>
+                    {!!file.msg && <Text style={sharedStyles.repoNote}>{tr(file.msg)}</Text>}
+                    {file.kind === 'image' && <FileImage uri={file.uri} />}
+                    {file.kind === 'text' && (
+                      <View>
+                        {isMd && (
+                          <View style={sharedStyles.segRow}>
+                            <Btn style={[sharedStyles.seg, !rawView && sharedStyles.segOn]} onPress={() => setRawView(false)}>
+                              <Text style={sharedStyles.segText}>{tr('Előnézet')}</Text>
+                            </Btn>
+                            <Btn style={[sharedStyles.seg, rawView && sharedStyles.segOn]} onPress={() => setRawView(true)}>
+                              <Text style={sharedStyles.segText}>{tr('Forrás')}</Text>
+                            </Btn>
+                          </View>
+                        )}
+                        {isMd && !rawView ? (
+                          <GlassCard noShine rimInside as={View} style={styles.ghBox}>
+                            <GhReadme
+                              owner={owner}
+                              name={name}
+                              path={file.path}
+                              token={token}
+                              isPrivate={!!isPrivate}
+                              branch={info && info.default_branch}
+                              text={file.text}
+                              ctx={ctx}
+                              scrollRef={scrollRef}
+                            />
+                          </GlassCard>
+                        ) : isMd ? (
+                          <GlassCard noShine as={View} style={styles.fileBox}>
+                            <Text style={styles.fileText} selectable>{file.text}</Text>
+                          </GlassCard>
+                        ) : (
+                          !!file.text && (
+                            <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} style={styles.fileBox}>
+                              <Text style={styles.fileText} selectable>{file.text}</Text>
+                            </ScrollView>
+                          )
+                        )}
+                        {canPush && !file.full && (
+                          <Text style={sharedStyles.repoNote}>{tr('Ez a fájl túl hosszú az appban való szerkesztéshez.')}</Text>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                )}
+
+                {!file && !relView && !error && (
+                  <View>
+                    {!path && !filesView && (releases.length > 0 || canPush) && (
+                      <ReleasesBox
+                        releases={releases}
+                        latest={latestRel}
+                        onAll={() => setRelView({ all: true })}
+                        onOpen={openRelFromBox}
+                        style={styles.relGap}
+                      />
+                    )}
+                    {!path && !filesView && (
+                      <View>
+                        <View style={styles.relPair}>
+                          {(!info || info.has_issues !== false) && (
+                            <GlassCard noShine rimInside as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('issue')}>
+                              <Ionicons name="alert-circle-outline" size={17} color={ic('alert-circle-outline')} />
+                              <Text style={sharedStyles.relTitle} numberOfLines={1}>Issues</Text>
+                              {cnt.issue != null && (
+                                <View style={sharedStyles.relCount}>
+                                  <Text style={sharedStyles.relCountText}>{cnt.issue}</Text>
+                                </View>
+                              )}
+                            </GlassCard>
+                          )}
+                          <GlassCard noShine rimInside as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('pr')}>
+                            <Ionicons name="git-pull-request-outline" size={17} color={ic('git-pull-request-outline')} />
+                            <Text style={sharedStyles.relTitle} numberOfLines={1}>Pull requests</Text>
+                            {cnt.pr != null && (
+                              <View style={sharedStyles.relCount}>
+                                <Text style={sharedStyles.relCountText}>{cnt.pr}</Text>
+                              </View>
+                            )}
+                          </GlassCard>
+                        </View>
+                        {/* Ugyanaz a magasság, mint az Issues gombé; alatta ugyanaz a térköz, mint fölötte. */}
+                        <GlassCard noShine rimInside as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relGap]} onPress={() => setCommitsOpen(true)}>
+                          <Ionicons name="git-commit-outline" size={17} color={ic('git-commit-outline')} />
+                          <Text style={sharedStyles.relTitle} numberOfLines={1}>Commits</Text>
+                          <View style={{ flex: 1 }} />
+                          <Ionicons name="chevron-forward" size={16} color={C.muted} />
+                        </GlassCard>
+                      </View>
+                    )}
+                    <OpenMenuContext.Provider value={fileMenu ? fileMenu.entry.path : null}>
+                    {entries.length > 0 &&
+                      (() => {
+                        const limited = !path && !filesView;
+                        if (!limited) return <FileRows entries={entries} limit={0} onOpen={openEntry} onMore={canPush ? openFileMenu : null} busyPath={busyPath} />;
+                        // Egyetlen doboz: a fejléc és az első fájlok egy kerettel, a kettő között csak egy vonal (mint a Kiadásoknál).
+                        return (
+                          <GlassCard noShine rimInside as={View} style={sharedStyles.relBox}>
+                            <Btn style={sharedStyles.relHead} onPress={openFilesView}>
+                              <Text style={sharedStyles.relTitle}>{tr('Fájlok')}</Text>
+                              <View style={sharedStyles.relCount}>
+                                <Text style={sharedStyles.relCountText}>{entries.length}</Text>
+                              </View>
+                              <View style={{ flex: 1 }} />
+                              <Ionicons name="chevron-forward" size={16} color={C.muted} />
+                            </Btn>
+                            <View style={styles.filesDivider} />
+                            <FileRows entries={entries} limit={FILES_PREVIEW} onOpen={openEntry} onMore={canPush ? openFileMenu : null} busyPath={busyPath} bare />
+                          </GlassCard>
+                        );
+                      })()}
+                    </OpenMenuContext.Provider>
+                    {!loading && entries.length === 0 && <Text style={sharedStyles.repoNote}>{tr('Ez a mappa üres.')}</Text>}
+                    {!!readme && !path && !filesView && (
+                      <GlassCard noShine rimInside as={View} style={styles.ghBox}>
+                        <Btn style={styles.ghHead} onPress={() => openReadme(false)}>
+                          <Ionicons name="book-outline" size={16} color={ic('book-outline')} />
+                          <Text style={styles.ghHeadText} numberOfLines={1}>{readme.name}</Text>
+                          {canPush && readme.full && (
+                            <Btn style={sharedStyles.miniBtn} onPress={() => openReadme(true)}>
+                              <Ionicons name="create-outline" size={16} color={ic('create-outline')} />
+                            </Btn>
+                          )}
+                          <Ionicons name="expand-outline" size={16} color={C.muted} />
+                        </Btn>
                         <GhReadme
                           owner={owner}
                           name={name}
-                          path={file.path}
+                          path={readme.path}
                           token={token}
                           isPrivate={!!isPrivate}
                           branch={info && info.default_branch}
-                          text={file.text}
+                          text={readme.text}
                           ctx={ctx}
                           scrollRef={scrollRef}
                         />
                       </GlassCard>
-                    ) : isMd ? (
-                      <GlassCard as={View} style={styles.fileBox}>
-                        <Text style={styles.fileText} selectable>{file.text}</Text>
-                      </GlassCard>
-                    ) : (
-                      !!file.text && (
-                        <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} style={styles.fileBox}>
-                          <Text style={styles.fileText} selectable>{file.text}</Text>
-                        </ScrollView>
-                      )
-                    )}
-                    {canPush && !file.full && (
-                      <Text style={sharedStyles.repoNote}>{tr('Ez a fájl túl hosszú az appban való szerkesztéshez.')}</Text>
                     )}
                   </View>
                 )}
-              </View>
-            )}
-
-            {!file && !relView && !error && (
-              <View>
-                {!path && !filesView && (releases.length > 0 || canPush) && (
-                  <ReleasesBox
-                    releases={releases}
-                    latest={latestRel}
-                    onAll={() => setRelView({ all: true })}
-                    onOpen={openRelFromBox}
-                    style={styles.relGap}
-                  />
-                )}
-                {!path && !filesView && (
-                  <View>
-                    <View style={styles.relPair}>
-                      {(!info || info.has_issues !== false) && (
-                        <GlassCard rimInside as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('issue')}>
-                          <Ionicons name="alert-circle-outline" size={17} color={ic('alert-circle-outline')} />
-                          <Text style={sharedStyles.relTitle} numberOfLines={1}>Issues</Text>
-                          {cnt.issue != null && (
-                            <View style={sharedStyles.relCount}>
-                              <Text style={sharedStyles.relCountText}>{cnt.issue}</Text>
-                            </View>
-                          )}
-                        </GlassCard>
-                      )}
-                      <GlassCard rimInside as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relHalf]} onPress={() => setListView('pr')}>
-                        <Ionicons name="git-pull-request-outline" size={17} color={ic('git-pull-request-outline')} />
-                        <Text style={sharedStyles.relTitle} numberOfLines={1}>Pull requests</Text>
-                        {cnt.pr != null && (
-                          <View style={sharedStyles.relCount}>
-                            <Text style={sharedStyles.relCountText}>{cnt.pr}</Text>
-                          </View>
-                        )}
-                      </GlassCard>
-                    </View>
-                    {/* Ugyanaz a magasság, mint az Issues gombé; alatta ugyanaz a térköz, mint fölötte. */}
-                    <GlassCard rimInside as={Btn} style={[sharedStyles.relBox, sharedStyles.relHead, styles.relGap]} onPress={() => setCommitsOpen(true)}>
-                      <Ionicons name="git-commit-outline" size={17} color={ic('git-commit-outline')} />
-                      <Text style={sharedStyles.relTitle} numberOfLines={1}>Commits</Text>
-                      <View style={{ flex: 1 }} />
-                      <Ionicons name="chevron-forward" size={16} color={C.muted} />
-                    </GlassCard>
-                  </View>
-                )}
-                {entries.length > 0 &&
-                  (() => {
-                    const limited = !path && !filesView;
-                    if (!limited) return <FileRows entries={entries} limit={0} onOpen={openEntry} onMore={canPush ? openFileMenu : null} busyPath={busyPath} />;
-                    // Egyetlen doboz: a fejléc és az első fájlok egy kerettel, a kettő között csak egy vonal (mint a Kiadásoknál).
-                    return (
-                      <GlassCard rimInside as={View} style={sharedStyles.relBox}>
-                        <Btn style={sharedStyles.relHead} onPress={openFilesView}>
-                          <Text style={sharedStyles.relTitle}>{tr('Fájlok')}</Text>
-                          <View style={sharedStyles.relCount}>
-                            <Text style={sharedStyles.relCountText}>{entries.length}</Text>
-                          </View>
-                          <View style={{ flex: 1 }} />
-                          <Ionicons name="chevron-forward" size={16} color={C.muted} />
-                        </Btn>
-                        <View style={styles.filesDivider} />
-                        <FileRows entries={entries} limit={FILES_PREVIEW} onOpen={openEntry} onMore={canPush ? openFileMenu : null} busyPath={busyPath} bare />
-                      </GlassCard>
-                    );
-                  })()}
-                {!loading && entries.length === 0 && <Text style={sharedStyles.repoNote}>{tr('Ez a mappa üres.')}</Text>}
-                {!!readme && !path && !filesView && (
-                  <GlassCard rimInside as={View} style={styles.ghBox}>
-                    <Btn style={styles.ghHead} onPress={() => openReadme(false)}>
-                      <Ionicons name="book-outline" size={16} color={ic('book-outline')} />
-                      <Text style={styles.ghHeadText} numberOfLines={1}>{readme.name}</Text>
-                      {canPush && readme.full && (
-                        <Btn style={sharedStyles.miniBtn} onPress={() => openReadme(true)}>
-                          <Ionicons name="create-outline" size={16} color={ic('create-outline')} />
-                        </Btn>
-                      )}
-                      <Ionicons name="expand-outline" size={16} color={C.muted} />
-                    </Btn>
-                    <GhReadme
-                      owner={owner}
-                      name={name}
-                      path={readme.path}
-                      token={token}
-                      isPrivate={!!isPrivate}
-                      branch={info && info.default_branch}
-                      text={readme.text}
-                      ctx={ctx}
-                      scrollRef={scrollRef}
-                    />
-                  </GlassCard>
-                )}
-              </View>
-            )}
-          </PullScroll>
-        </View>
+              </PullScroll>
+            </View>
+          </>
+        )}
+        </FlatRimContext.Provider>
+        {liquid && <GlassTop source={backdrop} top={headTop} over={overPath} title={title} onBack={goBack} right={headRight} />}
         {settingsOpen && (
           <RepoSettingsScreen
             repo={{ owner, name, desc: (info && info.description) || '', isPrivate: !!(info && info.private) }}
@@ -1444,7 +1492,8 @@ export function RepoScreen({ repo, token, onClose, starredSet, onToggleStar, fro
         )}
       </View>
       </GhNavContext.Provider>
-    </Modal>
+      </RepoPagesContext.Provider>
+    </SlideModal>
   );
 }
 
@@ -1454,7 +1503,7 @@ const FileRows = React.memo(function FileRows({ entries, limit, onOpen, onMore, 
   // "bare": már egy kártyán belül van, nem kap saját keretet.
   const Box = bare ? View : GlassCard;
   return (
-    <Box style={bare ? undefined : sharedStyles.fileList}>
+    <Box noShine={bare ? undefined : true} style={bare ? undefined : sharedStyles.fileList}>
       {shown.map((en, i) => {
         const dirE = en.type === 'dir';
         const icon = dirE ? 'folder-outline' : IMG_EXT.test(en.name) ? 'image-outline' : 'document-text-outline';
@@ -1478,6 +1527,7 @@ const FileRows = React.memo(function FileRows({ entries, limit, onOpen, onMore, 
 // A fájlsor végén lévő ⋯ gomb (csak írási joggal látszik).
 function FileMore({ entry, busy, disabled, onMore }) {
   const ref = useRef(null);
+  const menuOpen = React.useContext(OpenMenuContext) === entry.path;
   const open = () => {
     if (ref.current) ref.current.measureInWindow((x, y, w, h) => onMore(entry, { x, y, w, h }));
   };
@@ -1487,7 +1537,7 @@ function FileMore({ entry, busy, disabled, onMore }) {
         <ActivityIndicator size="small" color={C.muted} />
       ) : (
         <Btn style={styles.fileMore} onPress={open} disabled={disabled} hitSlop={8} accessibilityLabel={T2('Fájlműveletek', 'File actions')}>
-          <Ionicons name="ellipsis-horizontal" size={18} color={C.muted} />
+          <MorphIcon name="ellipsis-horizontal" open={menuOpen} size={18} color={C.muted} />
         </Btn>
       )}
     </View>
@@ -1630,3 +1680,7 @@ const styles = themedStyles(() => ({
   orionBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: ORION_PURPLE, borderRadius: 14, padding: 14, marginBottom: 10 },
   orionText: { color: '#fff', fontWeight: '700', fontSize: 15 },
 }));
+
+const relCache = new Map(); // repónként a legutóbb látott kiadások
+
+export const RepoScreen = withSlide(RepoScreenBase, (p) => !!p.repo);

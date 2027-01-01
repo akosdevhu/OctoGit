@@ -55,7 +55,7 @@ export function KitPicker({ onCustomize }) {
           }
           const on = ctx.id === kit.id;
           return (
-            <GlassCard as={Btn} key={kit.id} style={[styles.tile, on && styles.tileOn]} activeOpacity={0.7} onPress={() => ctx.select(kit.id)}>
+            <GlassCard as={Btn} key={kit.id} noShine={on} style={[styles.tile, on && styles.tileOn]} activeOpacity={0.7} onPress={() => ctx.select(kit.id)}>
               <View style={styles.tileTop}>
                 <Ionicons name={kit.icon || 'layers-outline'} size={26} color={on ? C.accent : C.soft} />
                 <View style={styles.tileRight}>
@@ -92,7 +92,6 @@ export function KitPicker({ onCustomize }) {
         </View>
         <Ionicons name="chevron-forward" size={18} color={C.muted} />
       </GlassCard>
-      <Text style={styles.footer}>{T2('Kitek közül választhatsz, vagy összeállíthatod a saját kitedet.', 'Pick a kit, or build your own.')}</Text>
     </View>
   );
 }
@@ -100,8 +99,9 @@ export function KitPicker({ onCustomize }) {
 const styles = themedStyles(() => ({
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
   tile: { width: '48.5%', aspectRatio: 1, justifyContent: 'space-between', backgroundColor: C.card, borderWidth: 1, borderColor: C.gray, borderRadius: 16, padding: 14 },
-  tileOn: { borderColor: C.accent },
-  tileSoon: { borderStyle: 'dashed', borderColor: C.muted, backgroundColor: C.bg },
+  // A felső szélt külön is meg kell adni: az üvegtéma halvány borderTopColor-ja felülírná a zöldet.
+  tileOn: { borderColor: C.accent, borderTopColor: C.accent },
+  tileSoon: { borderStyle: 'dashed', borderColor: C.muted, borderTopColor: C.muted, backgroundColor: C.bg },
   soonBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.accent, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4 },
   soonBadgeText: { color: onColor(C.accent), fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
   soonNote: { color: C.accent, fontSize: 12.5, fontWeight: '800', marginTop: 4 },
@@ -111,5 +111,4 @@ const styles = themedStyles(() => ({
   wide: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderWidth: 1, borderColor: C.gray, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 14, marginTop: 12 },
   cardName: { color: C.text, fontSize: 15, fontWeight: '700' },
   cardDesc: { color: C.muted, fontSize: 12.5, marginTop: 2 },
-  footer: { color: C.muted, fontSize: 12.5, paddingHorizontal: 14, paddingTop: 7 },
 }));

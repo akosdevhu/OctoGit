@@ -92,7 +92,7 @@ export function CommitDetail({ owner, name, sha, token, onClose }) {
   const files = (c && c.files) || [];
 
   return (
-    <SetShell title={String(sha).slice(0, 7)} onClose={onClose} grow={!!c}>
+    <SetShell page title={String(sha).slice(0, 7)} onClose={onClose} grow={!!c}>
       {state.loading ? (
         <ActivityIndicator color={C.muted} style={{ marginVertical: 28 }} />
       ) : !c ? (

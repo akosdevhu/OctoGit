@@ -16,6 +16,9 @@ import { C, GLASS, SQ } from '../theme/colors';
 import { ic } from '../theme/icons';
 import { themedStyles } from '../theme/theme';
 import { GlassCard } from '../components/glass/GlassCard';
+import { RepoIcon } from '../components/RepoIcon';
+import { moveRepoIcon, pickRepoIcon, pickRepoIconFile, setRepoIconAuto, setRepoIconNone, useRepoIcon } from '../storage/repoIcons';
+import { HeadTextBtn, headHeight } from '../components/glass/GlassTop';
 
 const TOPIC_MAX = 20;
 
@@ -94,6 +97,18 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
   const [branches, setBranches] = useState([]);
   const [sub, setSub] = useState(null);
   const [newOwner, setNewOwner] = useState('');
+  const icon = useRepoIcon(repo.owner, curRef.current, orig.current.isPrivate);
+  const chooseIcon = (pick) =>
+    pick(repo.owner, curRef.current).catch((e) =>
+      appAlert(
+        T2('Nem sikerült', 'That did not work'),
+        e && e.message === 'noperm'
+          ? T2('Engedélyezd a képekhez való hozzáférést a telefon beállításaiban.', 'Allow photo access in your phone settings.')
+          : e && e.message === 'type'
+          ? T2('Ez a fájltípus nem támogatott.', 'This file type is not supported.')
+          : T2('A képet nem sikerült beállítani.', 'Could not set the picture.')
+      )
+    );
 
   useEffect(() => {
     if (!token) return undefined;
@@ -227,6 +242,7 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
             isPrivate: d ? !!d.private : isPrivate,
             url: (d && d.html_url) || `https://github.com/${repo.owner}/${clean}`,
           };
+          moveRepoIcon(repo.owner, curRef.current, saved.name);
           curRef.current = saved.name;
           orig.current = { ...o, name: saved.name, description: desc.trim(), homepage: homepage.trim(), isPrivate, issues, wiki, projects, archived, x, ss: ss ? { ...ss } : o.ss, defBranch: defBranch || o.defBranch };
           onSaved(oldRef, saved);
@@ -353,25 +369,21 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
       title={T2('Repó beállításai', 'Repo settings')}
       onClose={onClose}
       right={
-        <View style={[sharedStyles.setTopBtn, { minWidth: 92, alignItems: 'flex-end' }]}>
-          <Btn style={[styles.saveBtn, off && { opacity: 0.4 }]} onPress={save} activeOpacity={0.8} disabled={off}>
+        <View style={[sharedStyles.setTopBtn, { minWidth: 92, alignItems: 'flex-end', height: headHeight() }]}>
+          <HeadTextBtn style={styles.saveBtn} off={off} onPress={save} activeOpacity={0.8}>
             {busy ? (
               <ActivityIndicator size="small" color={C.accent} />
             ) : (
               <Text style={styles.saveBtnText}>{T2('Mentés', 'Save')}</Text>
             )}
-          </Btn>
+          </HeadTextBtn>
         </View>
       }
     >
       <View style={sharedStyles.setGroupWrap}>
         <GlassCard as={View} style={[sharedStyles.setGroup, { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }]}>
           <View style={sharedStyles.cardIcon}>
-            <Ionicons
-              name={isPrivate ? 'lock-closed-outline' : 'book-outline'}
-              size={20}
-              color={ic(isPrivate ? 'lock-closed-outline' : 'book-outline')}
-            />
+            <RepoIcon owner={repo.owner} name={curRef.current} isPrivate={isPrivate} size={20} fill />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={sharedStyles.cardOwner} numberOfLines={1}>{repo.owner}</Text>
@@ -385,6 +397,24 @@ export function RepoSettingsScreen({ repo, token, onClose, onSaved, onDeleted })
         <Text style={[sharedStyles.setFooter, { marginHorizontal: 30, marginBottom: 12 }]}>
           {T2('Ehhez a repóhoz nincs adminisztrátori jogosultságod, ezért nem módosíthatod.', 'You do not have admin access to this repo, so you cannot change it.')}
         </Text>
+      )}
+      {!orig.current.isPrivate && (
+      <SetGroup
+        title={T2('Ikon', 'Icon')}
+        footer={T2('Automatikus módban a repóban talált icon nevű képfájl jelenik meg. A választás azonnal érvénybe lép, csak ezen a telefonon látszik, a GitHubra nem töltődik fel.', 'In automatic mode the image file named icon found in the repo is shown. The choice applies right away, only on this phone, and is not uploaded to GitHub.')}
+      >
+        {[
+          ['auto', T2('Automatikus (a repóból)', 'Automatic (from the repo)'), () => setRepoIconAuto(repo.owner, curRef.current)],
+          ['custom', T2('Saját kép a galériából', 'My picture from the gallery'), () => chooseIcon(pickRepoIcon)],
+          ['file', T2('Saját kép fájlból', 'My picture from a file'), () => chooseIcon(pickRepoIconFile)],
+          ['none', T2('Alapértelmezett ikon', 'Default icon'), () => setRepoIconNone(repo.owner, curRef.current)],
+        ].map(([mode, label, onPress]) => (
+          <Btn key={mode} style={sharedStyles.setRow} onPress={onPress} activeOpacity={0.6} accessibilityState={{ selected: icon.mode === mode }}>
+            <Text style={[sharedStyles.setLabel, { flex: 1, width: undefined, color: C.text }]}>{label}</Text>
+            {icon.mode === mode && <Ionicons name="checkmark" size={20} color={C.green} />}
+          </Btn>
+        ))}
+      </SetGroup>
       )}
       <SetGroup title={T2('Általános', 'General')}>
         <SetField label={T2('Név', 'Name')} value={name} onChangeText={(t) => { setName(t); setError(''); }} placeholder={tr('Repó neve')} autoCapitalize="none" editable={!off} />
@@ -529,7 +559,7 @@ const styles = themedStyles(() => ({
     ...GLASS,
     borderRadius: SQ,
     paddingHorizontal: 16,
-    height: 36,
+    height: 40,
     minWidth: 76,
     alignItems: 'center',
     justifyContent: 'center',

@@ -6,7 +6,13 @@ import { DEFAULT_THEME_ID, getThemeById } from './themes';
 // ha a kit más színpalettát használ; a design elemek élőben változnak.
 let ACTIVE = getThemeById(DEFAULT_THEME_ID);
 
-export const getTheme = () => ACTIVE;
+// Egy részfa más kittel is kirajzolható (a saját kit szerkesztő előnézetei): a provider értéke csak a
+// részfa rajzolása alatt él, ezért a lenti függvények (C, SH, partKit, themedStyles) ott azt látják,
+// mindenhol máshol az aktív kitet. A _currentValue a React context aktuális értéke.
+export const KitScope = React.createContext(null);
+const cur = () => KitScope._currentValue || KitScope._currentValue2 || ACTIVE;
+
+export const getTheme = () => cur();
 
 // Elemek (részek) a saját kit készítőben. Minden elemnek külön lehet a forrás-kitje (original / minimal / material3).
 // A klasszikus kitek (original, minimal) ugyanazt a "klasszikus" formanyelvet használják, a Material 3 sajátot.
@@ -14,8 +20,8 @@ export const PART_IDS = ['colors', 'text', 'motion', 'btn', 'chip', 'nav', 'seg'
 
 // Melyik kitből származik az adott elem az aktív kitben: a saját kitnél elemenként külön, egyébként az aktív kit maga.
 const kitOf = (part) => {
-  if (ACTIVE.custom) return (ACTIVE.parts && ACTIVE.parts[part]) || ACTIVE.base;
-  return ACTIVE.id;
+  if (cur().custom) return (cur().parts && cur().parts[part]) || cur().base;
+  return cur().id;
 };
 export const partKit = kitOf;
 
@@ -52,7 +58,7 @@ export const SH = new Proxy(
 );
 
 // Material 3-e az adott elem (part nélkül: az aktív kit alapból). A színpalettával együtt a kit forma- és mozgásnyelve is más.
-export const isM3 = (part) => (part ? kitOf(part) === 'material3' : !!ACTIVE.m3);
+export const isM3 = (part) => (part ? kitOf(part) === 'material3' : !!cur().m3);
 
 // Betűvastagság: a Material 3 a 400/500/600-as súlyokat használja, a klasszikus kitek a vastagabbat.
 const M3_WEIGHT = { '500': '500', '600': '500', '700': '500', '800': '600', '900': '600' };
@@ -62,16 +68,16 @@ export const W = (w) => (kitOf('text') === 'material3' ? M3_WEIGHT[w] || w : w);
 export const DEPTH_PARTS = ['btn', 'switch', 'seg', 'nav', 'sheet', 'card', 'head'];
 export const depthKey = (part) => 'depth' + part.charAt(0).toUpperCase() + part.slice(1);
 // Az aktív kit design elemei: { depthBtn, ..., fluid, press }
-export const getLook = () => ACTIVE.look;
+export const getLook = () => cur().look;
 
 // C.bg, C.text, C.accent ... mindig az aktuális téma színét adja vissza.
 export const C = new Proxy(
   {},
   {
-    get: (_t, key) => ACTIVE.colors[key],
-    has: (_t, key) => key in ACTIVE.colors,
-    ownKeys: () => Object.keys(ACTIVE.colors),
-    getOwnPropertyDescriptor: (_t, key) => (key in ACTIVE.colors ? { enumerable: true, configurable: true, value: ACTIVE.colors[key] } : undefined),
+    get: (_t, key) => cur().colors[key],
+    has: (_t, key) => key in cur().colors,
+    ownKeys: () => Object.keys(cur().colors),
+    getOwnPropertyDescriptor: (_t, key) => (key in cur().colors ? { enumerable: true, configurable: true, value: cur().colors[key] } : undefined),
   }
 );
 
@@ -100,7 +106,7 @@ export const useDepth = (part) => !!React.useContext(LookContext)[depthKey(part)
 // Material 3 kitnél (a kit maga, nem a saját kit) nincs szegély: a vékony (< 4) keretvonalak kikerülnek a stílusokból.
 // A vastag (>= 4) sávok (pl. elválasztó térköz) megmaradnak. A kijelölést jelző keret ("...On" stílus, csak borderColor)
 // helyette áttetsző színes háttér lesz. A { keepBorders: true } beállítás kihagyja a lapot (pl. markdown, játék, pipa-jel).
-export const noBorders = () => !!ACTIVE.m3 && !ACTIVE.custom;
+export const noBorders = () => !!cur().m3 && !cur().custom;
 
 const BORDER_W = ['borderWidth', 'borderTopWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderRightWidth', 'borderStartWidth', 'borderEndWidth'];
 
@@ -131,7 +137,7 @@ function stripBorders(styles) {
 const isGlass = () => kitOf('card') === 'liquidglass';
 
 function glassify(styles) {
-  const c = ACTIVE.colors;
+  const c = cur().colors;
   const surfaces = [c.card, c.btn, c.btnHi, c.gray];
   const out = {};
   Object.keys(styles).forEach((key) => {
@@ -161,9 +167,13 @@ export function themedStyles(factory, opts) {
   const sheet = () => {
     const strip = !keep && noBorders();
     const glass = !keep && isGlass();
-    const id = (ACTIVE.colorsId || ACTIVE.id) + (strip ? '|nb' : '') + (glass ? '|lg' : '');
+    const id = (cur().colorsId || cur().id) + (strip ? '|nb' : '') + (glass ? '|lg' : '');
     if (perTheme[id]) return perTheme[id];
+    // Az SQ élő érték: a stíluslap a rajzolt kit gombkerekítésével készüljön.
+    const before = SQ;
+    SQ = shapeOf('btn');
     let styles = factory();
+    SQ = before;
     if (strip) styles = stripBorders(styles);
     if (glass) styles = glassify(styles);
     return (perTheme[id] = StyleSheet.create(styles));

@@ -2,7 +2,6 @@ import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react'
 import { View, StatusBar, Animated, Easing, useWindowDimensions, AppState, Keyboard } from 'react-native';
 import {
   loadAll,
-  loadNotifs,
   markThreadRead,
   markAllRead,
   createRepo,
@@ -30,6 +29,7 @@ import { GlassLib } from '../lib/optional';
 import { GhLinkContext } from './ghLinkContext';
 import { GhIncomingLinks } from './ghLinks';
 import { AboutScreen } from '../screens/AboutScreen';
+import { GuideScreen } from '../screens/GuideScreen';
 import { BoardScreen, fetchBoardNewest, loadBoardSeen, saveBoardSeen } from '../screens/BoardScreen';
 import { ExploreScreen } from '../screens/ExploreScreen';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -55,10 +55,10 @@ import {
   verGt,
 } from '../services/updates';
 import {
-  loadDone,
+  loadRestored,
   loadImportant,
   loadUpdateDismissed,
-  saveDone,
+  saveRestored,
   saveImportant,
   saveUpdateDismissed,
 } from '../storage/prefs';
@@ -67,6 +67,7 @@ import { C } from '../theme/colors';
 import { BottomExtraContext, HeaderInsetContext, TOP_INSET } from '../theme/insets';
 import { appVersion, OTA_ENABLED } from '../utils/appInfo';
 import { notifSheet } from '../utils/sheets';
+import { fetchNotifs } from '../services/notifications';
 import { LookContext, themedStyles } from '../theme/theme';
 import { GhHost } from './ghNav';
 import { Wallpaper } from '../components/Wallpaper';
@@ -92,6 +93,7 @@ export function MainApp({ token, onLogout }) {
   const [listSheet, setListSheet] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [wrappedHomeOpen, setWrappedHomeOpen] = useState(false);
@@ -155,31 +157,35 @@ export function MainApp({ token, onLogout }) {
       alive = false;
     };
   }, []);
-  const doneRemoved = useRef(new Set());
-  const [doneIds, setDoneIds] = useState([]);
-  const doneSet = useMemo(() => new Set(doneIds), [doneIds]);
-  const doneLoaded = useRef(false);
+  // „Kész” = az API szerint már látott (olvasott) értesítés. Ami olvasatlan (új vagy új hozzászólása van), az a listában marad.
+  const [restoredIds, setRestoredIds] = useState([]);
+  const restoredLoaded = useRef(false);
   useEffect(() => {
     let alive = true;
-    loadDone().then((ids) => {
+    loadRestored().then((ids) => {
       if (!alive) return;
-      setDoneIds((cur) => Array.from(new Set([...ids.filter((x) => !doneRemoved.current.has(x)), ...cur])));
-      doneLoaded.current = true;
+      setRestoredIds((cur) => Array.from(new Set([...ids, ...cur])));
+      restoredLoaded.current = true;
     });
     return () => {
       alive = false;
     };
   }, []);
   useEffect(() => {
-    if (doneLoaded.current) saveDone(doneIds.length > 500 ? doneIds.slice(-500) : doneIds);
-  }, [doneIds]);
+    if (restoredLoaded.current) saveRestored(restoredIds.slice(-500));
+  }, [restoredIds]);
+  const removeRestored = (id) => setRestoredIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur));
+  const doneSet = useMemo(() => {
+    const restored = new Set(restoredIds);
+    return new Set(
+      notifs.filter((x) => !x.unread && !restored.has(String(x.id)) && !importantSet.has(String(x.id))).map((x) => String(x.id))
+    );
+  }, [notifs, restoredIds, importantSet]);
+  // Ha egy visszaállított értesítésen új esemény történik, a kézi jelölés törlődik.
   useEffect(() => {
-    if (doneIds.some((id) => importantSet.has(id))) setDoneIds((cur) => cur.filter((id) => !importantSet.has(id)));
-  }, [doneIds, importantSet]);
-  const removeDone = (id) => {
-    doneRemoved.current.add(id);
-    setDoneIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur));
-  };
+    const fresh = new Set(notifs.filter((x) => x.unread).map((x) => String(x.id)));
+    setRestoredIds((cur) => (cur.some((id) => fresh.has(id)) ? cur.filter((id) => !fresh.has(id)) : cur));
+  }, [notifs]);
   const toggleImportant = (n) => {
     const id = String(n.id);
     const becomes = !importantIds.includes(id);
@@ -188,18 +194,19 @@ export function MainApp({ token, onLogout }) {
       saveImportant(next);
       return next;
     });
-    if (becomes) removeDone(id);
   };
   const toggleDone = (n, on) => {
     const id = String(n.id);
-    const want = on === undefined ? !doneIds.includes(id) : !!on;
+    const want = on === undefined ? !doneSet.has(id) : !!on;
     if (!want) {
-      removeDone(id);
+      setRestoredIds((cur) => (cur.includes(id) ? cur : [...cur, id]));
       return;
     }
     if (importantIds.includes(id)) return;
-    doneRemoved.current.delete(id);
-    setDoneIds((cur) => (cur.includes(id) ? cur : [...cur, id]));
+    removeRestored(id);
+    if (!n.unread) return;
+    setNotifs((arr) => arr.map((x) => (x.id === n.id ? { ...x, unread: false } : x)));
+    if (token) markThreadRead(token, n.id).catch(() => load(true));
   };
   const openSheet = (sh) => (sh && sh.repo ? setRepoView(sh.repo) : setSelected(sh));
 
@@ -251,21 +258,25 @@ export function MainApp({ token, onLogout }) {
       loadBusy.current = true;
       if (!quiet && !bg) setRefreshing(true);
       try {
-        const data = quiet ? await loadNotifs(token) : await loadAll(token);
-        const sig = JSON.stringify(data.notifs.map((x) => [x.id, x.unread, x.time, x.title]));
+        const data = quiet ? { notifs: await fetchNotifs(token) } : await loadAll(token);
+        // Teljes betöltésnél is az olvasottakkal együtt kérjük le; hiba esetén marad az eredeti lista.
+        if (!quiet) data.notifs = await fetchNotifs(token).catch(() => data.notifs);
+        const sig = JSON.stringify(data.notifs.map((x) => [x.id, x.unread, x.time, x.title, x.updatedAt]));
         if (!quiet || sig !== lastNotifSig.current) {
           lastNotifSig.current = sig;
           setNotifs(data.notifs);
         }
         if (!quiet) {
-          setUser(data.user);
-          setRepos(data.repos);
+          // Változatlan adatnál a régi objektum marad, így a képernyők nem rajzolódnak újra fölöslegesen.
+          const keep = (next) => (cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next);
+          setUser(keep(data.user));
+          setRepos(keep(data.repos));
           setLoadError('');
           loadedFresh.current = true;
           saveSnapshot(data);
         }
       } catch (e) {
-        if (e instanceof AuthError) {
+        if (e instanceof AuthError || e.status === 401) {
           if (await tokenReallyInvalid(token)) {
             onLogout();
           } else if (!quiet && !bg) {
@@ -472,9 +483,12 @@ export function MainApp({ token, onLogout }) {
     return () => clearTimeout(t);
   }, [hasBanner, bannerExpanded]);
   const [updateOpen, setUpdateOpen] = useState(false);
+  const [menuUpdateOpen, setMenuUpdateOpen] = useState(false);
   const openUpdateScreen = useCallback(() => setUpdateOpen(true), []);
   const openLatestRelease = useCallback(() => {
     setUpdateOpen(false);
+    setMenuUpdateOpen(false);
+    setProfileOpen(false);
     setTimeout(() => setRepoView({ ...OCTOGIT_REPO, relLatest: true }), 350);
   }, []);
   const installOta = useCallback(async () => {
@@ -794,13 +808,11 @@ export function MainApp({ token, onLogout }) {
 
   const handleMenu = (key) => {
     if (key === 'update') {
-      setProfileOpen(false);
-      setTimeout(() => setUpdateOpen(true), 350);
+      setMenuUpdateOpen(true);
       return;
     }
     if (key === 'backup') {
-      setProfileOpen(false);
-      setTimeout(() => setBackupOpen(true), 350);
+      setBackupOpen(true);
       return;
     }
     if (key === 'starred') {
@@ -821,6 +833,8 @@ export function MainApp({ token, onLogout }) {
       );
     } else if (key === 'settings') {
       setSettingsOpen(true);
+    } else if (key === 'guide') {
+      setGuideOpen(true);
     } else if (key === 'about') {
       setAboutOpen(true);
     } else if (key === 'board') {
@@ -987,7 +1001,7 @@ export function MainApp({ token, onLogout }) {
         updateAvail={updateAvail}
         boardNew={boardNew}
       >
-        <ListSheet data={listSheet} onClose={() => setListSheet(null)} />
+        <ListSheet page data={listSheet} onClose={() => setListSheet(null)} />
         <AboutScreen
           visible={aboutOpen}
           token={token}
@@ -1013,6 +1027,7 @@ export function MainApp({ token, onLogout }) {
           }}
           onClose={() => setAboutOpen(false)}
         />
+        <GuideScreen visible={guideOpen} onClose={() => setGuideOpen(false)} />
         <BoardScreen
           visible={boardOpen}
           token={token}
@@ -1039,8 +1054,19 @@ export function MainApp({ token, onLogout }) {
           onClose={() => setSettingsOpen(false)}
           user={user}
         />
+        <BackupScreen visible={backupOpen} onClose={() => setBackupOpen(false)} />
+        {/* A menüből nyíló Frissítés oldal a menü fölött van, visszalépve a menübe térsz. */}
+        <UpdateScreen
+          visible={menuUpdateOpen}
+          onClose={() => setMenuUpdateOpen(false)}
+          update={shownRel}
+          checking={otaChecking}
+          checkedAt={otaCheckedAt}
+          onCheck={checkOta}
+          onInstall={installOta}
+          onOpenRelease={openLatestRelease}
+        />
       </ProfileModal>
-      <BackupScreen visible={backupOpen} onClose={() => setBackupOpen(false)} />
       {/* A főoldali értesítésből nyíló OctoWrapped (a profilmenüs példány a ProfileModalban van, az csak ott látszik). */}
       <OctoWrappedScreen
         visible={wrappedHomeOpen}

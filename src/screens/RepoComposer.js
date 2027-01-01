@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, TextInput, Platform, ActivityIndicator, KeyboardAvoidingView, Image } from 'react-native';
-import { AppModal as Modal } from '../components/glass/GlassLayer';
+import { SlideModal, withSlide } from '../components/PageModal';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from '../components/AppAlert';
 import { applyMdFormat, HistoryBtns, MdDock, useTextHistory } from '../components/editor/MdEditor';
@@ -26,7 +26,7 @@ import { Wallpaper } from '../components/Wallpaper';
 import { GlassCard } from '../components/glass/GlassCard';
 import { BounceScroll } from '../components/glass/BounceScroll';
 
-export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, branch, dir, onClose, onDone, onReleased }) {
+function RepoComposerBase({ kind, rel, isLatest, ctx, owner, name, token, branch, dir, onClose, onDone, onReleased }) {
   const isEdit = kind === 'release' && !!rel;
   const [fname, setFname] = useState('');
   const [content, setContent] = useState('');
@@ -737,7 +737,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
   );
 
   return (
-    <Modal animationType="slide" onRequestClose={close} statusBarTranslucent>
+    <SlideModal animationType="slide" onRequestClose={close} statusBarTranslucent>
       <View style={sharedStyles.repoWrap}>
         <Wallpaper />
         <View style={sharedStyles.repoHead}>
@@ -1015,7 +1015,7 @@ export function RepoComposer({ kind, rel, isLatest, ctx, owner, name, token, bra
           </BounceScroll>
         </KeyboardAvoidingView>
       </View>
-    </Modal>
+    </SlideModal>
   );
 }
 
@@ -1075,3 +1075,5 @@ const styles = themedStyles(() => ({
   cmpDanger: { borderWidth: 1, borderColor: isM3('btn') ? C.mdBorder : '#7a2a2a', borderRadius: SQ, ...(isM3('btn') ? { minHeight: 40, paddingVertical: 10, paddingHorizontal: 24, justifyContent: 'center' } : { padding: 14 }), alignItems: 'center', marginTop: 10 },
   cmpDangerText: { color: C.red, fontWeight: isM3('btn') ? '500' : '700', fontSize: isM3('btn') ? 14 : 15, letterSpacing: isM3('btn') ? 0.1 : 0 },
 }));
+
+export const RepoComposer = withSlide(RepoComposerBase);

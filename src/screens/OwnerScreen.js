@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { View, Text, ActivityIndicator, Linking } from 'react-native';
-import { AppModal as Modal } from '../components/glass/GlassLayer';
+import { SlideModal, withSlide } from '../components/PageModal';
 import { Ionicons } from '@expo/vector-icons';
 import { RepoCard } from '../components/RepoCard';
 import { Btn } from '../components/ui/Btn';
@@ -25,7 +25,7 @@ import { BounceScroll } from '../components/glass/BounceScroll';
 const RepoScreen = lazyScreen(() => require('./RepoScreen').RepoScreen);
 const ProfileListScreen = lazyScreen(() => require('./ProfileListScreen').ProfileListScreen);
 
-export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose }) {
+function OwnerScreenBase({ login, token, starredSet, onToggleStar, onClose }) {
   const [user, setUser] = useState(null);
   const [repos, setRepos] = useState([]);
   const [page, setPage] = useState(1);
@@ -115,7 +115,7 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
   const site = user && user.blog ? (/^https?:\/\//i.test(user.blog) ? user.blog : `https://${user.blog}`) : '';
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <SlideModal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <GhHost self={login}>
       <View style={sharedStyles.repoWrap}>
         <Wallpaper />
@@ -216,7 +216,7 @@ export function OwnerScreen({ login, token, starredSet, onToggleStar, onClose })
         />
       )}
       </GhHost>
-    </Modal>
+    </SlideModal>
   );
 }
 
@@ -227,3 +227,5 @@ const styles = themedStyles(() => ({
   secondaryBtn: { padding: 14, alignItems: 'center', marginTop: 4 },
   secondaryBtnText: { color: C.muted, fontSize: 14 },
 }));
+
+export const OwnerScreen = withSlide(OwnerScreenBase);

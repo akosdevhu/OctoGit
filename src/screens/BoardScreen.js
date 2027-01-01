@@ -21,6 +21,8 @@ import { fromBase64, toBase64 } from '../utils/base64';
 import { agoStr } from '../utils/format';
 import { encPath } from '../utils/path';
 import { openExternal } from '../utils/links';
+import { glassRound, liquidHead } from '../components/glass/GlassTop';
+import { RoundBtn } from '../components/ui/RoundBtn';
 import { GlassCard } from '../components/glass/GlassCard';
 
 const BOARD_OWNER = 'akosdevhu';
@@ -520,17 +522,22 @@ export function BoardScreen({ visible, onClose, token, user, onSeen }) {
 
   return (
     <SetShell
+      page
       visible={visible}
       title={tr('Üzenőfal')}
       onClose={onClose}
       onRefresh={load}
       right={
         isOwner ? (
+          liquidHead() ? (
+            <RoundBtn icon="add" onPress={() => setComposing(true)} style={glassRound} glass />
+          ) : (
           <View style={[sharedStyles.setTopBtn, { minWidth: 92, alignItems: 'flex-end' }]}>
             <Btn style={sharedStyles.roundBtn} onPress={() => setComposing(true)}>
               <Ionicons name="add" size={20} color={ic('add')} />
             </Btn>
           </View>
+          )
         ) : undefined
       }
     >

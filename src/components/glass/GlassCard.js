@@ -1,23 +1,16 @@
 import React from 'react';
 import { View, StyleSheet, Dimensions } from 'react-native';
 import { GlassLib } from '../../lib/optional';
-import { LiquidShine, outsetOf, PANEL_GLASS, GlassSourceContext } from './LiquidShine';
+import { LiquidShine, outsetOf, PANEL_GLASS, GlassSourceContext, FlatRimContext, FlatRim } from './LiquidShine';
 import { useGlassStage } from './GlassLayer';
 import { borderInset } from './GlassSheen';
 import { useWallpaper } from '../../storage/wallpaper';
 import { C } from '../../theme/colors';
 import { partKit } from '../../theme/theme';
 import { Btn } from '../ui/Btn';
+import { CARD_LOOK, DIM } from './cardLook';
 
-// A kártyák üvege: valódi Liquid Glass (lencsehatással), alatta semleges sötétítéssel.
-export const DIM = 'rgba(0,0,0,0.4)'; // a kártya alatti sötétítés: nagyobb utolsó szám = sötétebb
-export const CARD_LOOK = {
-  tintColor: DIM,
-  // Ha az üveg épp nem látja a hátteret, a könyvtár alapból majdnem fekete kitöltést rajzol; helyette csak sötétítés.
-  fallbackColor: DIM,
-  blurRadius: 6,
-  uniforms: { saturation: 1 },
-};
+import { useGlassOff, AMOLED } from '../../storage/glassOff';
 
 // Liquid Glass témában minden kártya megkapja a fénylő peremet (háttérképpel és nélküle is).
 // Az élő üveg csak háttérkép mellett jön hozzá. Más témában pontosan az "as" elem.
@@ -25,9 +18,10 @@ export const CARD_LOOK = {
 // A széles kártyákon a hosszú élek miatt ugyanaz a perem erősebbnek hat, mint a kis gombokon, ezért halványabb.
 const WIDE_RIM_K = 0.6;
 
+// noShine: a kártya nem kap fényperemet (a nagy dobozok: leírás, README, fájlok, kiadások).
 // rimInside: az overflow: 'hidden' kártyák levágják a kereten futó fényperemet, ezért ott a kereten belül,
 // a tartalom fölé rajzoljuk.
-export function GlassCard({ as: Tag = View, style, children, rimInside, ...rest }) {
+export function GlassCard({ as: Tag = View, style, children, rimInside, noShine, ...rest }) {
   // Gombként használt kártya: a gomb ne tegyen rá még egy üvegréteget.
   if (Tag === Btn) rest.noGlass = true;
   const hasWallpaper = !!useWallpaper().uri;
@@ -35,9 +29,11 @@ export function GlassCard({ as: Tag = View, style, children, rimInside, ...rest 
   const source = React.useContext(GlassSourceContext);
   // A képernyőnél magasabb dobozokra (hosszú README, fájllista) a telefon nem tud élő üveget rajzolni.
   const [tall, setTall] = React.useState(false);
+  const flatRim = React.useContext(FlatRimContext);
   const onSize = (e) => setTall(e.nativeEvent.layout.height > Dimensions.get('window').height);
   const shine = partKit('card') === 'liquidglass';
-  const live = shine && PANEL_GLASS && hasWallpaper && !!stage;
+  const off = useGlassOff();
+  const live = !off && shine && PANEL_GLASS && hasWallpaper && !!stage;
   if (!shine) {
     return (
       <Tag {...rest} style={style}>
@@ -53,12 +49,23 @@ export function GlassCard({ as: Tag = View, style, children, rimInside, ...rest 
     // A jelentést hordozó egyedi színek (pl. fontos értesítés) megmaradnak.
     // Élő üvegnél a kártya saját színe eltűnik, háttérkép nélkül megmarad.
     ...(live && flat.backgroundColor === C.card ? { backgroundColor: 'transparent' } : null),
+    // Saját színes keretnél (pl. kék kiemelés) a felső él is ezt a színt kapja: az üvegstílus külön
+    // `borderTopColor`-t ad, ami erősebb a `borderColor`-nál, és emiatt a keret fent megszakadt.
     ...(plainBorder
       ? { borderColor: 'transparent', borderTopColor: 'transparent' }
-      : null),
+      : { borderTopColor: flat.borderColor }),
     elevation: 0,
     shadowOpacity: 0,
   };
+  // Kikapcsolt üveghatásnál fekete; a jelentést hordozó egyedi színek itt is megmaradnak.
+  if (off && (!flat.backgroundColor || [C.card, C.gray, C.bg].includes(flat.backgroundColor))) clear.backgroundColor = AMOLED;
+  // Az overflow: 'hidden' kártyák (menü- és beállításcsoportok) levágnák a kereten futó fényperemet:
+  // ott a tartalom fölé, a kártyán belülre kerül. Az átlátszó keret elhagyásával pontosan a kártya szélére.
+  const inside = rimInside || flat.overflow === 'hidden';
+  if (inside && plainBorder) clear.borderWidth = 0;
+  const innerR = plainBorder ? r : Math.max(0, r - (flat.borderWidth || 0));
+  // Csillanás helyett vékony keret; a saját színes keretű kártyák megtartják a magukét.
+  const thin = noShine && flatRim && plainBorder;
   return (
     <Tag {...rest} style={[style, clear]}>
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, plainBorder && outsetOf(borderInset(flat))]} onLayout={onSize}>
@@ -71,10 +78,12 @@ export function GlassCard({ as: Tag = View, style, children, rimInside, ...rest 
             )}
           </View>
         )}
-        {!rimInside && <LiquidShine r={r} />}
+        {!inside && !noShine && <LiquidShine r={r} />}
+        {!inside && thin && <FlatRim r={r} />}
       </View>
       {children}
-      {rimInside && <LiquidShine r={Math.max(0, r - (flat.borderWidth || 0))} k={WIDE_RIM_K} />}
+      {inside && !noShine && <LiquidShine r={innerR} k={rimInside ? WIDE_RIM_K : 1} />}
+      {inside && thin && <FlatRim r={innerR} />}
     </Tag>
   );
 }

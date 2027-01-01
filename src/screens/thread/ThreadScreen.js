@@ -1,9 +1,8 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { View, Text, ActivityIndicator } from 'react-native';
-import { AppModal as Modal } from '../../components/glass/GlassLayer';
+import { View, Text, ActivityIndicator, Platform, StatusBar } from 'react-native';
+import { SlideModal, withSlide } from '../../components/PageModal';
 import { Ionicons } from '@expo/vector-icons';
 import { appAlert } from '../../components/AppAlert';
-import { ListSheet } from '../../components/ListSheet';
 import { PullScroll } from '../../components/PullScroll';
 import { Btn } from '../../components/ui/Btn';
 import { MONO } from '../../config/constants';
@@ -11,7 +10,10 @@ import { AText } from '../../i18n/hooks';
 import { CUR_LANG, T2, tr } from '../../i18n/index';
 import { useGhLinks } from '../../navigation/ghLinks';
 import { ThreadEditor } from './ThreadEditor';
+import { CommentMenu } from './CommentMenu';
+import { OpenMenuContext } from '../../components/ui/MorphIcon';
 import { CommentCard, EventRow, PatchView, UserDot } from './ThreadParts';
+import { JumpToBottom } from './JumpToBottom';
 import { MergeSheet, MetaSheet } from './ThreadSheets';
 import { threadState, useMe } from './shared';
 import { ghGet, ghGetAll, ghSend } from '../../services/githubApi';
@@ -28,14 +30,22 @@ import { useInsets } from '../../theme/insets';
 import { themedStyles } from '../../theme/theme';
 import { GhNavContext, makeGo } from '../../navigation/ghNav';
 import { Wallpaper } from '../../components/Wallpaper';
+import { GlassTop, HeadBtn, glassTopHeight, liquidHead, useBackdropName } from '../../components/glass/GlassTop';
+import { GlassPill, PillSourceContext } from '../../components/glass/GlassPill';
+import { ListBackdrop } from '../../components/glass/ListBackdrop';
 import { GlassCard } from '../../components/glass/GlassCard';
 
-export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) {
+function ThreadScreenBase({ target, token, onClose, onFallback, onChanged }) {
   // A telefon alsó navigációs sávjának (gombok vagy gesztuscsík) magassága.
   const insets = useInsets();
   const navBottom = insets ? insets.bottom : 0;
   const me = useMe();
   const { owner, name } = target;
+  // Liquid Glass módban nincs fejlécsáv: a tartalom a lebegő üvegelemek mögött görög.
+  const liquid = liquidHead();
+  const backdrop = useBackdropName();
+  const headTop = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 8 : 52;
+  const headInset = liquid ? glassTopHeight(headTop) : 0;
   const base = `/repos/${owner}/${name}`;
   const [number, setNumber] = useState(target.number || null);
   const [latestId, setLatestId] = useState(target.commentId || null);
@@ -61,6 +71,9 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
   const [busy, setBusy] = useState('');
   const scrollRef = useRef(null);
   const posRef = useRef({});
+  // "Ugrás a legaljára" gomb: az alsó sáv magassága fölött lebeg.
+  const jumpRef = useRef(null);
+  const [barH, setBarH] = useState(0);
   const seq = useRef(0);
   const alive = useRef(true);
   const didScroll = useRef(false);
@@ -192,7 +205,7 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
       const sc = scrollRef.current;
       if (!sc) return;
       const y = latestId ? posRef.current[`c${latestId}`] : null;
-      if (y != null) sc.scrollTo({ y: Math.max(0, (posRef.current.top || 0) + (posRef.current.tl || 0) + y - 10), animated: false });
+      if (y != null) sc.scrollTo({ y: Math.max(0, (posRef.current.top || 0) + (posRef.current.tl || 0) + y - 10 - headInset), animated: false });
       else sc.scrollToEnd({ animated: false });
     }, 400);
   }, [loading, issue, target.notif, target.commentId, latestId]);
@@ -232,6 +245,16 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
   const canToggle = !!issue && (canPush || mine);
   const st = issue ? threadState(issue, pr) : null;
   const issueAuthor = issue && issue.user ? issue.user.login : '';
+  // A fejléc frissítés gombja: újratölti a beszélgetést (válaszok, állapot, módosított fájlok).
+  const [syncing, setSyncing] = useState(false);
+  const reload = () => {
+    if (syncing) return;
+    setSyncing(true);
+    setFiles(null);
+    // Legalább egy pillanatig forog, hogy gyors hálózaton is látszódjon, hogy történt valami.
+    Promise.all([load(true), new Promise((r) => setTimeout(r, 600))]).then(() => alive.current && setSyncing(false));
+  };
+
   const changed = () => {
     load(true);
     onChanged && onChanged();
@@ -262,16 +285,16 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
       },
     ]);
   };
-  const openMenu = (c) => {
+  const openMenu = (c, anchor) => {
     const own = !!(c.user && me && c.user.login === me);
-    const items = [{ id: 'q', title: 'Idézés', onPress: () => later(() => setEditor({ mode: 'comment', initial: quoteOf(c.body) })) }];
+    const items = [{ id: 'q', title: 'Idézés', icon: 'chatbox-ellipses-outline', onPress: () => later(() => setEditor({ mode: 'comment', initial: quoteOf(c.body) })) }];
     if (c.kind === 'body' && (own || canPush)) {
-      items.push({ id: 'e', title: 'Szerkesztés', onPress: () => later(() => setEditor({ mode: 'edit-issue' })) });
+      items.push({ id: 'e', title: 'Szerkesztés', icon: 'create-outline', onPress: () => later(() => setEditor({ mode: 'edit-issue' })) });
     } else if ((c.kind === 'comment' || c.kind === 'review-comment') && (own || canPush)) {
-      items.push({ id: 'e', title: 'Szerkesztés', onPress: () => later(() => setEditor({ mode: 'edit', target: c })) });
-      items.push({ id: 'd', title: 'Törlés', onPress: () => later(() => confirmDelete(c)) });
+      items.push({ id: 'e', title: 'Szerkesztés', icon: 'create-outline', onPress: () => later(() => setEditor({ mode: 'edit', target: c })) });
+      items.push({ id: 'd', title: 'Törlés', icon: 'trash-outline', danger: true, onPress: () => later(() => confirmDelete(c)) });
     }
-    setSheet({ title: 'Hozzászólás', loading: false, items });
+    setSheet({ items, anchor, key: c.id });
   };
 
   const updateBranch = async () => {
@@ -499,38 +522,68 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
 
   const headTitle = issue ? `${isPr ? 'Pull request' : 'Issue'} #${number}` : number ? `#${number}` : (target.notif && target.notif.title) || 'Értesítés';
 
-  return (
-    <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <GhNavContext.Provider value={go}>
-      <View style={sharedStyles.repoWrap}>
-        <Wallpaper />
-        <View style={sharedStyles.repoHead}>
-          <Btn style={sharedStyles.roundBtn} onPress={onClose}>
-            <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
-          </Btn>
-          <View style={{ flex: 1 }}>
-            <Text style={sharedStyles.repoOver} numberOfLines={1}>
-              <Text onPress={go.user(owner)}>{owner}</Text>
-              /
-              <Text onPress={go.repo(owner, name)}>{name}</Text>
-            </Text>
-            <Text style={sharedStyles.repoTitle} numberOfLines={1}>{tr(headTitle)}</Text>
-          </View>
+  const headText = tr(headTitle);
+  const overPath = (
+    <>
+        <Text onPress={go.user(owner)}>{owner}</Text>
+        /
+        <Text onPress={go.repo(owner, name)}>{name}</Text>
+    </>
+  );
+  const headRight = (
+    <>
+          {!!issue && (
+            <HeadBtn style={sharedStyles.roundBtn} onPress={reload} accessibilityLabel={tr('Frissítés')}>
+              {syncing ? (
+                <ActivityIndicator size="small" color={ic('refresh-outline')} />
+              ) : (
+                <Ionicons name="refresh-outline" size={19} color={ic('refresh-outline')} />
+              )}
+            </HeadBtn>
+          )}
           {!!issue && (mine || canPush) && (
-            <Btn style={sharedStyles.roundBtn} onPress={() => setEditor({ mode: 'edit-issue' })}>
+            <HeadBtn style={sharedStyles.roundBtn} onPress={() => setEditor({ mode: 'edit-issue' })}>
               <Ionicons name="create-outline" size={19} color={ic('create-outline')} />
-            </Btn>
+            </HeadBtn>
           )}
           {!!issue && (
-            <Btn style={sharedStyles.roundBtn} onPress={() => openExternal(issue.html_url)}>
+            <HeadBtn style={sharedStyles.roundBtn} onPress={() => openExternal(issue.html_url)}>
               <Ionicons name="open-outline" size={19} color={ic('open-outline')} />
-            </Btn>
+            </HeadBtn>
           )}
-        </View>
+    </>
+  );
 
+  return (
+    <SlideModal animationType="slide" onRequestClose={() => (sheet ? setSheet(null) : onClose())} statusBarTranslucent>
+      <GhNavContext.Provider value={go}>
+      <View style={[sharedStyles.repoWrap, liquid && { paddingTop: 0 }]}>
+        <Wallpaper />
+        {!liquid && (
+          <View style={sharedStyles.repoHead}>
+            <Btn style={sharedStyles.roundBtn} onPress={onClose}>
+              <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
+            </Btn>
+            <View style={{ flex: 1 }}>
+              <Text style={sharedStyles.repoOver} numberOfLines={1}>
+                {overPath}
+              </Text>
+              <Text style={sharedStyles.repoTitle} numberOfLines={1}>{headText}</Text>
+            </View>
+            {headRight}
+          </View>
+        )}
+
+        <OpenMenuContext.Provider value={sheet ? sheet.key : null}>
+        <ListBackdrop name={backdrop}>
         <PullScroll
           ref={scrollRef}
-          contentContainerStyle={sharedStyles.repoBody}
+          topInset={headInset}
+          onScroll={(e) => jumpRef.current && jumpRef.current.scroll(e)}
+          onLayout={(e) => jumpRef.current && jumpRef.current.layout(e)}
+          onContentSizeChange={(w, h) => jumpRef.current && jumpRef.current.content(w, h)}
+          // Liquid Glass: az alsó sáv a lista fölött lebeg, ennyi hely kell alatta, hogy a vége is elérhető legyen.
+          contentContainerStyle={[sharedStyles.repoBody, liquid && { paddingBottom: 76 + navBottom }]}
           showsVerticalScrollIndicator={false}
           refreshing={refreshing}
           onRefresh={() => {
@@ -722,27 +775,51 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
             </View>
           )}
         </PullScroll>
+        </ListBackdrop>
+        </OpenMenuContext.Provider>
+        {liquid && <GlassTop source={backdrop} top={headTop} over={overPath} title={headText} onBack={onClose} right={headRight} />}
 
         {!!issue && !error && (!!token || isDemoRepo(owner, name)) && (
-          <View style={[styles.thBar, { paddingBottom: 10 + navBottom }]}>
+          <PillSourceContext.Provider value={backdrop}>
+          <View
+            pointerEvents="box-none"
+            style={[styles.thBar, liquid && styles.thBarLiquid, { paddingBottom: 10 + navBottom }]}
+            onLayout={(e) => setBarH(e.nativeEvent.layout.height)}
+          >
             {issue.locked && !canPush ? (
-              <View style={[styles.thReply, { opacity: 0.6 }]}>
-                <Ionicons name="lock-closed-outline" size={17} color={ic('lock-closed-outline')} />
-                <Text style={styles.thReplyText}>{tr('A beszélgetés zárolva van.')}</Text>
+              <View style={[styles.thReply, liquid && styles.thReplyLiquid, { opacity: 0.6 }]}>
+                {liquid && <GlassPill r={REPLY_H / 2} />}
+                <View style={styles.thReplyInner}>
+                  <Ionicons name="lock-closed-outline" size={17} color={liquid ? '#ffffff' : ic('lock-closed-outline')} />
+                  <Text style={[styles.thReplyText, liquid && styles.thReplyTextLiquid]}>{tr('A beszélgetés zárolva van.')}</Text>
+                </View>
               </View>
             ) : (
-              <Btn style={styles.thReply} onPress={() => setEditor({ mode: 'comment' })}>
-                <Ionicons name="chatbubble-outline" size={17} color={ic('chatbubble-outline')} />
-                <Text style={styles.thReplyText}>{tr('Hozzászólás írása…')}</Text>
+              <Btn style={[styles.thReply, liquid && styles.thReplyLiquid]} noGlass={liquid} onPress={() => setEditor({ mode: 'comment' })}>
+                {liquid && <GlassPill r={REPLY_H / 2} />}
+                <View style={styles.thReplyInner}>
+                  <Ionicons name="chatbubble-outline" size={17} color={liquid ? '#ffffff' : ic('chatbubble-outline')} />
+                  <Text style={[styles.thReplyText, liquid && styles.thReplyTextLiquid]}>{tr('Hozzászólás írása…')}</Text>
+                </View>
               </Btn>
             )}
             {isPr && st.key !== 'merged' && (
-              <Btn style={sharedStyles.roundBtn} onPress={() => setEditor({ mode: 'review' })}>
+              <HeadBtn style={sharedStyles.roundBtn} onPress={() => setEditor({ mode: 'review' })}>
                 <Ionicons name="eye-outline" size={19} color={ic('eye-outline')} />
-              </Btn>
+              </HeadBtn>
             )}
           </View>
+          </PillSourceContext.Provider>
         )}
+
+        {/* Mindig fel van csatolva, hogy a lista első méreteit is megkapja. */}
+        <JumpToBottom
+          ref={jumpRef}
+          hidden={tab !== 'conv' || !issue || !!error}
+          scrollRef={scrollRef}
+          source={backdrop}
+          bottom={!!token || isDemoRepo(owner, name) ? barH + 8 : 14 + navBottom}
+        />
 
         {!!editor && !!issue && (
           <ThreadEditor
@@ -754,6 +831,8 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
             issue={issue}
             isPr={isPr}
             canToggle={canToggle}
+            canPush={canPush}
+            isPrivate={!!(repoInfo && repoInfo.private)}
             ctx={ctx}
             onClose={() => setEditor(null)}
             onDone={() => {
@@ -791,14 +870,17 @@ export function ThreadScreen({ target, token, onClose, onFallback, onChanged }) 
             }}
           />
         )}
-        <ListSheet data={sheet} onClose={() => setSheet(null)} />
+        <CommentMenu menu={sheet} onClose={() => setSheet(null)} />
         {!!child && <ThreadScreen target={child} token={token} onClose={() => setChild(null)} />}
         {gh.layer}
       </View>
       </GhNavContext.Provider>
-    </Modal>
+    </SlideModal>
   );
 }
+
+// Ugyanolyan magas, mint a fejléc üvegkapszulája.
+const REPLY_H = 46;
 
 const styles = themedStyles(() => ({
   thTitle: { color: C.text, fontSize: 22, fontWeight: '800', lineHeight: 28 },
@@ -819,7 +901,15 @@ const styles = themedStyles(() => ({
   thBar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: 1, borderColor: C.gray, backgroundColor: C.bg },
   thReply: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.gray, borderRadius: SQ, paddingHorizontal: 16, paddingVertical: 12 },
   thReplyText: { color: C.muted, fontSize: 14.5 },
+  // Fehér felirat halvány árnyékkal, hogy az üveg mögé görgő világos tartalmon is olvasható maradjon.
+  thReplyTextLiquid: { color: '#ffffff', fontWeight: '600', textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
+  thReplyInner: { flexDirection: 'row', alignItems: 'center', gap: 10, zIndex: 1 },
+  // Liquid Glass: nincs sávháttér és elválasztó, a gomb a fejléc elemeivel azonos üveget kap, teljesen lekerekítve.
+  thBarLiquid: { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 4, borderTopWidth: 0, backgroundColor: 'transparent' },
+  thReplyLiquid: { height: REPLY_H, borderRadius: REPLY_H / 2, paddingVertical: 0, backgroundColor: 'transparent', borderWidth: 0, elevation: 0, shadowOpacity: 0 },
   evBold: { color: C.text, fontWeight: '800' },
   diffStatAdd: { color: C.green, fontSize: 12, fontWeight: '700' },
   diffStatDel: { color: C.red, fontSize: 12, fontWeight: '700' },
 }));
+
+export const ThreadScreen = withSlide(ThreadScreenBase);

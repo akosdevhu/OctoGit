@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import { View, StyleSheet, Platform, PixelRatio } from 'react-native';
 import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
 import { GlassLib } from '../../lib/optional';
 
@@ -17,7 +17,17 @@ export const RIM_STOPS = [
 // Az abszolút gyerek a kereten BELÜL kezdődik: ennyivel kell kitolni, hogy a fényperem pontosan az elem szélén fusson.
 export const outsetOf = (inset) => (inset ? { top: -inset.t, left: -inset.l, right: -inset.r, bottom: -inset.b } : null);
 
+import { useGlassOff, AMOLED } from '../../storage/glassOff';
+
 let shineSeq = 0;
+
+// Ahol ez igaz (repó nézet), a csillanás nélküli kártyák vékony, körben egyforma keretet kapnak.
+export const FlatRimContext = React.createContext(false);
+const FLAT_RIM = 'rgba(255,255,255,0.14)';
+
+// Az SVG a saját méretével egyező bitképet foglal (képpontonként 4 bájt). Ennél nagyobb elemen nem rajzolunk
+// fényperemet, különben az Android leállíthatja az appot.
+const SHINE_MAX_PIXELS = 4000000;
 
 export const LiquidShine = React.memo(function LiquidShine({ r = 14, inset, k = 1 }) {
   const [id] = React.useState(() => `liquidShine${++shineSeq}`);
@@ -26,6 +36,9 @@ export const LiquidShine = React.memo(function LiquidShine({ r = 14, inset, k = 
     const { width, height } = e.nativeEvent.layout;
     if (!size || size.w !== width || size.h !== height) setSize({ w: width, h: height });
   };
+
+  const density = PixelRatio.get();
+  const huge = !!size && size.w * size.h * density * density > SHINE_MAX_PIXELS;
 
   // w vastagságú vonal a perem mentén, teljesen a formán belül.
   const rim = (w, opacity) => (
@@ -44,7 +57,9 @@ export const LiquidShine = React.memo(function LiquidShine({ r = 14, inset, k = 
 
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, outsetOf(inset)]} onLayout={onLayout}>
-      {!!size && size.w > 4 && size.h > 4 && (
+      {/* Az óriási dobozokra nem rajzolunk SVG-t: ott halvány egyszerű keret pótolja, hogy ne maradjon perem nélkül. */}
+      {huge && <View style={[StyleSheet.absoluteFill, { borderRadius: r, borderWidth: 1, borderColor: `rgba(255,255,255,${0.09 * k})` }]} />}
+      {!huge && !!size && size.w > 4 && size.h > 4 && (
         <Svg width={size.w} height={size.h}>
           <Defs>
             <LinearGradient id={id} x1="0" y1="0" x2="1" y2="1">
@@ -61,18 +76,25 @@ export const LiquidShine = React.memo(function LiquidShine({ r = 14, inset, k = 
   );
 });
 
+export function FlatRim({ r }) {
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: r, borderWidth: 1, borderColor: FLAT_RIM }]} />;
+}
+
 // Ugyanaz az élő (hátteret elmosó) üveg, mint az alsó sáv mögött. Android 13+ kell hozzá.
 export const PANEL_GLASS = Platform.OS === 'android' && Platform.Version >= 33 && !!(GlassLib && GlassLib.AndroidGlassView);
 
 // Az ablak háttérforrásának neve (a GlassStage adja meg, lásd GlassLayer.js).
 export const GlassSourceContext = React.createContext('screen');
 
-// A panelek (menük, alertek, lapok) üvege: sima átlátszó, csak elmosás, semmi szín.
-// refraction: false = nincs lencsehatás, így nagy felületen nem tükrözi vissza csíkokban a hátteret a széleken.
+// A panelek (menük, alertek, lapok) üvege: ugyanaz a lencsehatásos Liquid Glass, mint a kártyáké és gomboké.
+// A sötétítés (utolsó szám) a panel olvashatóságát adja: kisebb = átlátszóbb.
+// Ha a nagy lapok szélén zavaró csíkokban tükröződne a háttér, ide vissza lehet tenni: refraction: false.
+const PANEL_TINT = 'rgba(0,0,0,0.35)';
 const PANEL_LOOK = {
-  tintColor: 'rgba(0,0,0,0)', // ha olvashatóbb (sötétebb) kell: pl. 'rgba(0,0,0,0.3)'
-  blurRadius: 10,
-  refraction: false,
+  tintColor: PANEL_TINT,
+  fallbackColor: PANEL_TINT,
+  blurRadius: 6,
+  uniforms: { saturation: 1 },
 };
 
 // Külön nézetekbe csomagolva: a natív üveg magasságot (elevation) ad magának, és enélkül a panel tartalma
@@ -80,10 +102,12 @@ const PANEL_LOOK = {
 // bleed: ennyivel nyúlik a panel alja alá (a felhúzható lapoknál).
 export function LiquidPanel({ r = 24, bleed = 0 }) {
   const source = React.useContext(GlassSourceContext);
-  const Glass = PANEL_GLASS ? GlassLib.AndroidGlassView : null;
+  const off = useGlassOff();
+  const Glass = !off && PANEL_GLASS ? GlassLib.AndroidGlassView : null;
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, bleed ? { bottom: -bleed } : null]}>
       <View collapsable={false} style={StyleSheet.absoluteFill}>
+        {off && <View style={[StyleSheet.absoluteFill, { borderRadius: r, backgroundColor: AMOLED }]} />}
         {Glass ? <Glass pointerEvents="none" backdropSource={source} theme="dark" {...PANEL_LOOK} cornerRadius={r} style={StyleSheet.absoluteFill} /> : null}
       </View>
       <LiquidShine r={r} />

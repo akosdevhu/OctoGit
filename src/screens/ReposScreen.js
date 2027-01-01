@@ -17,6 +17,7 @@ import { useProgressive } from '../hooks/useProgressive';
 import { T2 } from '../i18n/index';
 import { sharedStyles } from '../styles/shared';
 import { BOTTOM_EXTRA, HeaderInsetContext } from '../theme/insets';
+import { partKit } from '../theme/theme';
 import { repoSheet } from '../utils/sheets';
 
 const isMine = (r) => r.scope.includes('mine');
@@ -43,7 +44,9 @@ export function ReposScreen({ repos, filter, onFilter, onOpen, onSettings, onTog
   const { query } = reposDock.use();
   const [swiping, setSwiping] = useState(false);
   const [restH, setRestH] = useState(46);
-  const rowH = dockRowHeight();
+  // Liquid Glass fejlécnél a kereső a kapszula mellett, a fejlécben van (lásd Header.js).
+  const inHeader = partKit('head') === 'liquidglass';
+  const rowH = inHeader ? 0 : dockRowHeight();
   const { lift, scrollProps } = useDockScroll(reposDock, rowH);
 
   const list = useMemo(() => {
@@ -130,11 +133,13 @@ export function ReposScreen({ repos, filter, onFilter, onOpen, onSettings, onTog
       </ListBackdrop>
       <StickyBar top={hdrInset} lift={lift}>
         {/* A kereső görgetéskor a sávval együtt felcsúszik a fejléc mögé. */}
-        <View style={{ height: rowH }}>
-          <SearchDock kind="repos" backdrop={PANEL_GLASS ? LIST_SOURCE : undefined} />
-        </View>
+        {!inHeader && (
+          <View style={{ height: rowH }}>
+            <SearchDock kind="repos" backdrop={PANEL_GLASS ? LIST_SOURCE : undefined} />
+          </View>
+        )}
         <View onLayout={(e) => setRestH(e.nativeEvent.layout.height)}>
-          <Chips options={REPO_FILTERS} value={filter} onChange={onFilter} compact />
+          <Chips options={REPO_FILTERS} value={filter} onChange={onFilter} compact fit source={PANEL_GLASS ? LIST_SOURCE : undefined} />
         </View>
       </StickyBar>
     </View>

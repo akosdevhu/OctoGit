@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { View, Text, FlatList, ActivityIndicator } from 'react-native';
-import { AppModal as Modal } from '../components/glass/GlassLayer';
+import { View, Text, FlatList, ActivityIndicator, Platform, StatusBar } from 'react-native';
+import { SlideModal, withSlide } from '../components/PageModal';
 import { Ionicons } from '@expo/vector-icons';
 import { GhAvatar } from '../components/GhAvatar';
 import { RepoCard } from '../components/RepoCard';
@@ -24,6 +24,8 @@ import { openExternal } from '../utils/links';
 import { Wallpaper } from '../components/Wallpaper';
 import { GlassCard } from '../components/glass/GlassCard';
 import { BounceScroll } from '../components/glass/BounceScroll';
+import { ListBackdrop } from '../components/glass/ListBackdrop';
+import { GlassTop, glassTopHeight, liquidHead, useBackdropName } from '../components/glass/GlassTop';
 
 const PER = 30;
 
@@ -50,7 +52,7 @@ const toRepo = (r, login) => ({
 //   repo : csak 'stargazers', 'forks' és 'branches' esetén: { owner, name }
 //   defaultBranch : csak 'branches' esetén, az alapértelmezett ág neve (megjelöljük a listában)
 //   own  : a saját profilod-e (csak ekkor látszanak a privát repók)
-export function ProfileListScreen({ kind, user, repo, own, defaultBranch, onClose }) {
+function ProfileListScreenBase({ kind, user, repo, own, defaultBranch, onClose }) {
   const { token, starredSet, onToggleStar } = React.useContext(GhLinkContext);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -175,11 +177,16 @@ export function ProfileListScreen({ kind, user, repo, own, defaultBranch, onClos
     </View>
   ) : null;
 
+  const liquid = liquidHead();
+  const backdrop = useBackdropName();
+  const top = (Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 44) + 8;
+
   return (
-    <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <SlideModal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <GhHost self={isRepos ? user.login : undefined}>
-      <View style={sharedStyles.repoWrap}>
+      <View style={[sharedStyles.repoWrap, liquid && { paddingTop: 0 }]}>
         <Wallpaper />
+        {!liquid && (
         <View style={sharedStyles.repoHead}>
           <Btn style={sharedStyles.roundBtn} onPress={onClose}>
             <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
@@ -193,12 +200,14 @@ export function ProfileListScreen({ kind, user, repo, own, defaultBranch, onClos
             </Text>
           </View>
         </View>
+        )}
 
+        <ListBackdrop name={backdrop}>
         <BounceScroll as={FlatList}
           data={items}
           keyExtractor={(it) => String(it.id)}
           renderItem={renderItem}
-          contentContainerStyle={sharedStyles.repoBody}
+          contentContainerStyle={[sharedStyles.repoBody, liquid && { paddingTop: glassTopHeight(top) }]}
           showsVerticalScrollIndicator={false}
           onEndReached={() => {
             if (!error && items.length > 0) loadNext();
@@ -207,6 +216,16 @@ export function ProfileListScreen({ kind, user, repo, own, defaultBranch, onClos
           ListFooterComponent={footer}
           ListEmptyComponent={!loading && !error ? <EmptyText>{tr('Nincs találat.')}</EmptyText> : null}
         />
+        </ListBackdrop>
+        {liquid && (
+          <GlassTop
+            source={backdrop}
+            top={top}
+            over={repo ? <RepoOver repo={repo} /> : <UserOver login={user.login} />}
+            title={title}
+            onBack={onClose}
+          />
+        )}
       </View>
       {!!openRepo && (
         <RepoScreen
@@ -227,7 +246,7 @@ export function ProfileListScreen({ kind, user, repo, own, defaultBranch, onClos
         />
       )}
       </GhHost>
-    </Modal>
+    </SlideModal>
   );
 }
 
@@ -316,3 +335,5 @@ const styles = themedStyles(() => ({
   retry: { padding: 14, alignItems: 'center' },
   retryText: { color: C.muted, fontSize: 14 },
 }));
+
+export const ProfileListScreen = withSlide(ProfileListScreenBase);

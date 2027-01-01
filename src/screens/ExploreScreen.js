@@ -14,7 +14,9 @@ import { SearchDock, dockRowHeight } from '../components/SearchDock';
 import { exploreDock, useDockScroll } from '../navigation/searchDock';
 import { SegmentedPill } from '../components/ui/SegmentedPill';
 import { LiquidShine, PANEL_GLASS } from '../components/glass/LiquidShine';
-import { solidFilter, SOLID_OFF } from '../components/ui/Chips';
+import { solidFilter } from '../components/ui/Chips';
+import { GlassBar, BAR_PILL, BAR_PILL_ON } from '../components/glass/GlassBar';
+import { useGlassOff, AMOLED_FILL, AMOLED_FILL_ON } from '../storage/glassOff';
 import { ListBackdrop } from '../components/glass/ListBackdrop';
 import { EXPLORE_VIEWS } from '../data/explore';
 import { useProgressive } from '../hooks/useProgressive';
@@ -24,16 +26,27 @@ import { demoXActivity } from '../services/demo/demoData';
 import { fetchTrending } from '../services/exploreApi';
 import { ghGet, repoToFeed, searchRepos, searchUsers } from '../services/githubApi';
 import { fetchReleaseFeed } from '../services/releaseFeed';
+import { frequentRepos, onViewsChanged } from '../storage/views';
 import { sharedStyles } from '../styles/shared';
 import { C, GLASS, SQ } from '../theme/colors';
 import { BOTTOM_EXTRA, HeaderInsetContext } from '../theme/insets';
 import { onDataChanged } from '../utils/dataEvents';
 import { errText } from '../utils/errors';
 import { fmt, fmtDate } from '../utils/format';
-import { themedStyles } from '../theme/theme';
+import { partKit, themedStyles } from '../theme/theme';
 import { GlassCard } from '../components/glass/GlassCard';
 
 const LIST_SOURCE = 'explore-list';
+
+// Liquid Glassnál a találattípus-gombok is közös üvegkapszulában ülnek.
+function KindRow({ bar, children }) {
+  if (!bar) return <View style={styles.kindRow}>{children}</View>;
+  return (
+    <GlassBar source={PANEL_GLASS ? LIST_SOURCE : undefined} height={42} style={styles.kindBar}>
+      <View style={styles.kindInner}>{children}</View>
+    </GlassBar>
+  );
+}
 
 export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleStar, onToggleWatch, onOpen }) {
   const hdrInset = React.useContext(HeaderInsetContext);
@@ -51,6 +64,7 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
   const [evError, setEvError] = useState('');
   const [results, setResults] = useState(null);
   const [searchKind, setSearchKind] = useState('repos');
+  const glassOff = useGlassOff();
   const [userResults, setUserResults] = useState(null);
   // Hosszú listáknál az elemek adagonként épülnek fel (az első képkocka olcsó marad).
   const shownItems = useProgressive(items);
@@ -66,7 +80,9 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
   const searchOn = query.trim().length > 0;
   const [filterOpen, setFilterOpen] = useState(false);
   const [restH, setRestH] = useState(64);
-  const rowH = dockRowHeight();
+  // Liquid Glass fejlécnél a kereső a kapszula mellett, a fejlécben van (lásd Header.js).
+  const inHeader = partKit('head') === 'liquidglass';
+  const rowH = inHeader ? 0 : dockRowHeight();
   const showFilterBtn = !searchOn && filter === 'trending';
   const filtersActive = range !== 'week' || lang !== 'all';
   useEffect(() => {
@@ -210,6 +226,29 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
     load();
   }, [load]);
 
+  // A „Gyakran nézett” felirat a megnyitásokkal együtt frissül, a hírfolyam újratöltése nélkül.
+  const [frequentSet, setFrequentSet] = useState(() => new Set());
+  useEffect(() => {
+    let alive = true;
+    const read = () =>
+      frequentRepos().then((list) => {
+        if (alive) setFrequentSet(new Set(list.map((k) => k.toLowerCase())));
+      });
+    read();
+    const off = onViewsChanged(read);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+  // Sorrend: csillagozott, gyakran nézett, figyelt. Demó módban a minta felirata marad.
+  const sourceOf = (ev) => {
+    if (!token) return ev.source;
+    if (starredSet && starredSet.has(ev.repo)) return 'starred';
+    if (frequentSet.has(ev.repo.toLowerCase())) return 'frequent';
+    return watchedSet && watchedSet.has(ev.repo) ? 'watching' : '';
+  };
+
   const starredRef = useRef(starredSet);
   starredRef.current = starredSet;
   const hasStarred = !!starredSet && starredSet.size > 0;
@@ -322,7 +361,7 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
       if (evLoading && events.length === 0) return <ActivityIndicator color={C.muted} style={{ marginVertical: 28 }} />;
       if (evError) return <EmptyText>{evError}</EmptyText>;
       if (events.length === 0) return <EmptyText>Még nincs friss kiadás. Csillagozz vagy figyelj repókat, és itt jelennek meg az új kiadásaik.</EmptyText>;
-      return shownEvents.map((ev) => <ActivityRow key={ev.id} ev={ev} onPress={openEvent} onActor={setOwnerView} token={token} />);
+      return shownEvents.map((ev) => <ActivityRow key={ev.id} ev={ev} source={sourceOf(ev)} onPress={openEvent} onActor={setOwnerView} token={token} />);
     }
     if (loading && items.length === 0) return <ActivityIndicator color={C.muted} style={{ marginVertical: 28 }} />;
     if (items.length === 0 && !error) return <EmptyText>Nincs találat.</EmptyText>;
@@ -339,21 +378,21 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
       ['users', T2('Fiókok', 'Accounts'), 'people-outline'],
     ];
     barExtra = (
-      <View style={styles.kindRow}>
+      <KindRow bar={solidFilter()}>
         {KINDS.map(([k, label, icon]) => (
           <Btn
             key={k}
             noGlass={solidFilter()}
-            style={[styles.kindChip, searchKind === k && styles.kindChipOn, solidFilter() && SOLID_OFF, solidFilter() && searchKind === k && styles.kindChipSolidOn]}
+            style={[styles.kindChip, searchKind === k && styles.kindChipOn, solidFilter() && styles.kindPill, solidFilter() && BAR_PILL, solidFilter() && searchKind === k && BAR_PILL_ON]}
             onPress={() => setSearchKind(k)}
             activeOpacity={0.8}
           >
             <Ionicons name={icon} size={15} color={searchKind === k ? C.text : C.muted} />
             <Text style={[styles.kindText, searchKind === k && { color: C.text }]}>{label}</Text>
-            {solidFilter() && <LiquidShine r={SQ} />}
+            {solidFilter() && <LiquidShine r={17} />}
           </Btn>
         ))}
-      </View>
+      </KindRow>
     );
     body = (
       <>
@@ -453,9 +492,11 @@ export function ExploreScreen({ token, login, starredSet, watchedSet, onToggleSt
       </ListBackdrop>
       <StickyBar top={hdrInset} lift={lift}>
         {/* A kereső görgetéskor a sávval együtt felcsúszik a fejléc mögé. */}
-        <View style={{ height: rowH }}>
-          <SearchDock kind="explore" backdrop={PANEL_GLASS ? LIST_SOURCE : undefined} />
-        </View>
+        {!inHeader && (
+          <View style={{ height: rowH }}>
+            <SearchDock kind="explore" backdrop={PANEL_GLASS ? LIST_SOURCE : undefined} />
+          </View>
+        )}
         <View onLayout={(e) => setRestH(e.nativeEvent.layout.height)}>{barExtra}</View>
       </StickyBar>
       <FilterSheet
@@ -488,7 +529,9 @@ const styles = themedStyles(() => {
   kindRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 6 },
   kindChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.btn, ...GLASS, borderRadius: SQ, paddingHorizontal: 14, paddingVertical: 8 },
   kindChipOn: { backgroundColor: 'rgba(56,139,253,0.25)' },
-  kindChipSolidOn: { backgroundColor: 'rgba(32,58,96,0.98)' },
+  kindBar: { marginTop: 10, marginBottom: 6 },
+  kindInner: { flexDirection: 'row', gap: 5, padding: 4 },
+  kindPill: { height: 34, borderRadius: 17, paddingVertical: 0 },
   kindText: { color: C.muted, fontSize: 13.5, fontWeight: '700' },
   feedSearchType: { color: C.muted, fontSize: 13, marginTop: 2 },
   feedSearchNote: { color: C.muted, fontSize: 12.5, paddingHorizontal: 18, paddingVertical: 10 },

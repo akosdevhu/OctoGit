@@ -2,6 +2,7 @@ import { LiquidShine, LiquidPanel, PANEL_GLASS } from '../glass/LiquidShine';
 import { GlassPortal, useGlassStage } from '../glass/GlassLayer';
 import React from 'react';
 import { Animated, Easing, Keyboard, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useGlassOff, AMOLED } from '../../storage/glassOff';
 import { GlassSheen } from '../glass/GlassSheen';
 import { sharedStyles } from '../../styles/shared';
 import { useDepth, partKit, SH } from '../../theme/theme';
@@ -25,14 +26,16 @@ const topGap = () => (StatusBar.currentHeight || 47) + 8;
 // A felugró lapok közös felülete: bekapcsolt mélységhatásnál árnyékot és
 // üvegfényt kap (a téma vagy a Megjelenés lap beállítása szerint).
 // Billentyűzetnél a lap teljes magasságúra nő, hogy minden látszódjon.
-export function SheetSurface({ style, children, ...rest }) {
+export function SheetSurface({ style, children, inline, ...rest }) {
   const depthOn = useDepth('sheet');
   const full = React.useContext(KeyboardContext) > 0;
   // A lap színe: felfelé húzáskor (gumiszerű elhúzás) a lap alatt ezzel a színnel folytatódik a felület, így nem látszik ki a háttér.
   const liquid = partKit('sheet') === 'liquidglass';
   // Android 13+ és Liquid Glass lap: ugyanaz az üveg, mint az alsó sáv kapszulája.
-  const glass = liquid && PANEL_GLASS;
-  const bg = liquid ? 'rgba(24,24,24,0.93)' : StyleSheet.flatten(sharedStyles.sheet).backgroundColor;
+  // inline: beágyazott minta, ott nincs élő üveg.
+  const glass = liquid && PANEL_GLASS && !inline;
+  const off = useGlassOff();
+  const bg = liquid ? (off ? AMOLED : 'rgba(24,24,24,0.93)') : StyleSheet.flatten(sharedStyles.sheet).backgroundColor;
   return (
     <Animated.View
       style={[

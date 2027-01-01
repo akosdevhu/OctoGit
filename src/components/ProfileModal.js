@@ -6,17 +6,19 @@ import { appAlert } from './AppAlert';
 import { Btn } from './ui/Btn';
 import { NetImage } from './ui/NetImage';
 import { RoundBtn } from './ui/RoundBtn';
-import { tr } from '../i18n/index';
+import { T2, tr } from '../i18n/index';
 import { C } from '../theme/colors';
 import { ic } from '../theme/icons';
-import { SH, themedStyles, W } from '../theme/theme';
+import { onColor, SH, themedStyles, W } from '../theme/theme';
 import { ProfileListScreen } from '../screens/ProfileListScreen';
 import { GhHost, useGo } from '../navigation/ghNav';
 import { Wallpaper } from './Wallpaper';
 import { GlassCard } from './glass/GlassCard';
 import { BounceScroll } from './glass/BounceScroll';
+import { ListBackdrop } from './glass/ListBackdrop';
+import { GlassTop, glassRound, glassTopHeight, liquidHead, useBackdropName } from './glass/GlassTop';
 
-// A menü három külön kártyában jelenik meg: tartalom, alkalmazás, kilépés.
+// A menü négy külön kártyában jelenik meg: tartalom, TOTP Auth, alkalmazás, kilépés.
 const MENU_GROUPS = [
   [
     { key: 'orgs', label: 'Szervezetek', icon: 'business-outline' },
@@ -24,10 +26,12 @@ const MENU_GROUPS = [
     { key: 'board', label: 'Üzenőfal', icon: 'megaphone-outline' },
     { key: 'wrapped', label: 'OctoWrapped', icon: 'sparkles-outline' },
   ],
+  [{ key: 'authenticator', label: 'TOTP Auth', icon: 'key-outline', soon: true }],
   [
     { key: 'settings', label: 'Beállítások', icon: 'settings-outline' },
-    { key: 'about', label: 'Névjegy', icon: 'information-circle-outline' },
-    { key: 'backup', label: 'Biztonsági mentés', icon: 'shield-checkmark-outline' },
+    { key: 'guide', label: 'User Guide', icon: 'help-circle-outline', color: 'green' },
+    { key: 'about', label: 'Névjegy', icon: 'information-circle-outline', color: 'blue' },
+    { key: 'backup', label: 'Biztonsági mentés', icon: 'shield-checkmark-outline', color: 'purple' },
     { key: 'update', label: 'Frissítés', icon: 'cloud-download-outline' },
   ],
   [{ key: 'logout', label: 'Kilépés', icon: 'log-out-outline', danger: true }],
@@ -53,6 +57,9 @@ function MyHead({ user }) {
 
 export function ProfileModal({ visible, onClose, onLogout, onMenu, user, updateAvail, boardNew, children }) {
   const [statList, setStatList] = useState(null); // 'repos' | 'followers' | 'following'
+  const liquid = liquidHead();
+  const backdrop = useBackdropName();
+  const top = (Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 44) + 8;
   return (
     <Modal
       visible={visible}
@@ -61,13 +68,16 @@ export function ProfileModal({ visible, onClose, onLogout, onMenu, user, updateA
       statusBarTranslucent
     >
       <GhHost>
-      <View style={styles.profileWrap}>
+      <View style={[styles.profileWrap, liquid && { paddingTop: 0 }]}>
         <Wallpaper />
-        <View style={styles.profileTop}>
-          <RoundBtn icon="close" onPress={onClose} />
-        </View>
+        {!liquid && (
+          <View style={styles.profileTop}>
+            <RoundBtn icon="close" onPress={onClose} />
+          </View>
+        )}
 
-        <BounceScroll contentContainerStyle={{ padding: 20, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
+        <ListBackdrop name={backdrop}>
+        <BounceScroll contentContainerStyle={{ padding: 20, paddingBottom: 40, paddingTop: liquid ? glassTopHeight(top) : 20 }} showsVerticalScrollIndicator={false}>
           <MyHead user={user} />
 
           <GlassCard as={View} style={styles.statCard}>
@@ -89,11 +99,23 @@ export function ProfileModal({ visible, onClose, onLogout, onMenu, user, updateA
           {MENU_GROUPS.map((group, gi) => (
             <GlassCard as={View} key={gi} style={styles.menuGroup}>
               {group.map((m, i) => {
-                const tint = m.danger ? '#ef4444' : ic(m.icon);
+                const tint = m.danger ? '#ef4444' : m.color ? C[m.color] : ic(m.icon);
                 const showNew = (m.key === 'update' && !!updateAvail) || (m.key === 'board' && !!boardNew);
                 return (
                   <View key={m.key}>
                     {i > 0 && <View style={styles.sep} />}
+                    {m.soon ? (
+                      // Még nem elérhető: sima View, így nem lehet rákoppintani.
+                      <View style={styles.menuRow} accessibilityState={{ disabled: true }}>
+                        <View style={[styles.iconBox, styles.dim]}>
+                          <Ionicons name={m.icon} size={19} color={C.muted} />
+                        </View>
+                        <Text style={[styles.menuLabel, { color: C.muted }]} numberOfLines={1}>{m.label}</Text>
+                        <View style={[styles.soonBadge, { backgroundColor: C.accent }]}>
+                          <Text style={[styles.soonText, { color: onColor(C.accent) }]}>{T2('HAMAROSAN', 'SOON')}</Text>
+                        </View>
+                      </View>
+                    ) : (
                     <Btn
                       style={styles.menuRow}
                       activeOpacity={0.6}
@@ -126,12 +148,15 @@ export function ProfileModal({ visible, onClose, onLogout, onMenu, user, updateA
                       )}
                       {!m.danger && <Ionicons name="chevron-forward" size={18} color={C.muted} />}
                     </Btn>
+                    )}
                   </View>
                 );
               })}
             </GlassCard>
           ))}
         </BounceScroll>
+        </ListBackdrop>
+        {liquid && <GlassTop source={backdrop} top={top} right={<RoundBtn icon="close" onPress={onClose} style={glassRound} glass />} />}
         {children}
         {!!statList && <ProfileListScreen kind={statList} user={user} own onClose={() => setStatList(null)} />}
       </View>
@@ -179,4 +204,7 @@ const styles = themedStyles(() => ({
   // Ugyanaz a forma, mint a kiadásoknál a „Legújabb” / „Előzetes” jelzőé, pirosban.
   newBadge: { borderWidth: 1, borderColor: '#ef4444', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 1 },
   newBadgeText: { color: '#ef4444', fontSize: 11, fontWeight: '700' },
+  dim: { opacity: 0.6 },
+  soonBadge: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  soonText: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.6 },
 }));

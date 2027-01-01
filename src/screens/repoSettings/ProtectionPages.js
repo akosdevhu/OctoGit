@@ -20,6 +20,7 @@ import { C, GLASS, SQ } from '../../theme/colors';
 import { ic } from '../../theme/icons';
 import { themedStyles } from '../../theme/theme';
 import { openExternal } from '../../utils/links';
+import { HeadTextBtn, headHeight } from '../../components/glass/GlassTop';
 
 function Chips({ options, value, onChange, disabled }) {
   return (
@@ -34,10 +35,10 @@ function Chips({ options, value, onChange, disabled }) {
 }
 
 const SaveBtn = ({ busy, off, onPress }) => (
-  <View style={[sharedStyles.setTopBtn, { minWidth: 92, alignItems: 'flex-end' }]}>
-    <Btn style={[styles.saveBtn, off && { opacity: 0.4 }]} onPress={onPress} activeOpacity={0.8} disabled={off}>
+  <View style={[sharedStyles.setTopBtn, { minWidth: 92, alignItems: 'flex-end', height: headHeight() }]}>
+    <HeadTextBtn style={styles.saveBtn} off={off} onPress={onPress} activeOpacity={0.8}>
       {busy ? <ActivityIndicator size="small" color={C.accent} /> : <Text style={styles.saveBtnText}>{T2('Mentés', 'Save')}</Text>}
-    </Btn>
+    </HeadTextBtn>
   </View>
 );
 
@@ -269,7 +270,7 @@ export function PagesScreen({ repo, token, branches, defaultBranch, onClose }) {
 }
 
 const styles = themedStyles(() => ({
-  saveBtn: { backgroundColor: C.btn, ...GLASS, borderRadius: SQ, paddingHorizontal: 16, height: 36, minWidth: 76, alignItems: 'center', justifyContent: 'center' },
+  saveBtn: { backgroundColor: C.btn, ...GLASS, borderRadius: SQ, paddingHorizontal: 16, height: 40, minWidth: 76, alignItems: 'center', justifyContent: 'center' },
   saveBtnText: { color: C.green, fontSize: 15, lineHeight: 18, fontWeight: '700', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
   chip: { backgroundColor: C.btn, ...GLASS, borderRadius: SQ, paddingHorizontal: 12, paddingVertical: 7, maxWidth: 220 },
   chipOn: { backgroundColor: 'rgba(56,139,253,0.25)' },

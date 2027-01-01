@@ -18,12 +18,7 @@ const PART_IDS = ['colors', 'text', 'motion', 'btn', 'chip', 'nav', 'seg', 'swit
 let CUSTOM_SRC = null;
 let CUSTOM = null;
 // A saját kit újraépítése a mentett adatból (a Material You paletta változásakor is ezt hívjuk).
-const rebuildCustom = () => {
-  const src = CUSTOM_SRC;
-  if (!src || !src.look) {
-    CUSTOM = null;
-    return;
-  }
+export const buildKit = (src) => {
   const base = THEMES.find((t) => t.id === src.base) || original;
   const parts = {};
   PART_IDS.forEach((p) => {
@@ -33,7 +28,7 @@ const rebuildCustom = () => {
   const pal = THEMES.find((t) => t.id === parts.colors) || base;
   // A stíluslapok a (palettaazonosító + melyik elem Material 3) kulcs szerint készülnek el, ezért ez a colorsId része.
   const sig = PART_IDS.map((p) => (parts[p] === 'material3' ? '3' : 'c')).join('');
-  CUSTOM = {
+  return {
     id: 'custom',
     label: src.name || 'Saját kit',
     labelEn: src.name || 'My kit',
@@ -50,6 +45,9 @@ const rebuildCustom = () => {
     scheme: parts.colors === 'material3' ? material3.scheme : null,
     look: { ...base.look, ...src.look },
   };
+};
+const rebuildCustom = () => {
+  CUSTOM = CUSTOM_SRC && CUSTOM_SRC.look ? buildKit(CUSTOM_SRC) : null;
 };
 export const setCustomKit = (src) => {
   if (src === CUSTOM_SRC) return;

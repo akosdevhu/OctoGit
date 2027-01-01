@@ -1,24 +1,38 @@
 export function fromBase64(b64) {
   const clean = String(b64 || '').replace(/[^A-Za-z0-9+/]/g, '');
-  const bytes = [];
-  for (let i = 0; i < clean.length; i += 4) {
-    const n = [0, 1, 2, 3].map((k) => (i + k < clean.length ? B64.indexOf(clean[i + k]) : -1));
-    bytes.push((n[0] << 2) | (n[1] >> 4));
-    if (n[2] >= 0) bytes.push(((n[1] & 15) << 4) | (n[2] >> 2));
-    if (n[3] >= 0) bytes.push(((n[2] & 3) << 6) | n[3]);
-  }
-  let out = '';
-  for (let i = 0; i < bytes.length; ) {
-    const b = bytes[i++];
-    if (b < 0x80) out += String.fromCharCode(b);
-    else if (b < 0xe0) out += String.fromCharCode(((b & 31) << 6) | (bytes[i++] & 63));
-    else if (b < 0xf0) out += String.fromCharCode(((b & 15) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63));
-    else {
-      const cp = ((b & 7) << 18) | ((bytes[i++] & 63) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63);
-      out += String.fromCodePoint(cp);
+  const bytes = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  let acc = 0;
+  let bits = 0;
+  let n = 0;
+  for (let i = 0; i < clean.length; i++) {
+    const c = clean.charCodeAt(i);
+    const v = c > 96 ? c - 71 : c > 64 ? c - 65 : c > 47 ? c + 4 : c === 43 ? 62 : 63;
+    acc = ((acc << 6) | v) & 0xffffff;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes[n++] = (acc >> bits) & 255;
     }
   }
-  return out;
+  // UTF-8 -> szöveg, adagokban (a karakterenkénti összefűzés nagy fájlnál lassú).
+  const parts = [];
+  let units = [];
+  for (let i = 0; i < n; ) {
+    const b = bytes[i++];
+    if (b < 0x80) units.push(b);
+    else if (b < 0xe0) units.push(((b & 31) << 6) | (bytes[i++] & 63));
+    else if (b < 0xf0) units.push(((b & 15) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63));
+    else {
+      const cp = (((b & 7) << 18) | ((bytes[i++] & 63) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63)) - 0x10000;
+      units.push(0xd800 | ((cp >> 10) & 1023), 0xdc00 | (cp & 1023));
+    }
+    if (units.length >= 8192) {
+      parts.push(String.fromCharCode.apply(null, units));
+      units = [];
+    }
+  }
+  parts.push(String.fromCharCode.apply(null, units));
+  return parts.join('');
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

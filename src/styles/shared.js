@@ -78,8 +78,7 @@ const baseStyles = themedStyles(() => {
   chipTextOn: { color: M3C ? C.text : C.text },
   chipSm: { height: 30, minWidth: 0, paddingHorizontal: 11, borderRadius: SH.chip },
   chipTextSm: { fontSize: 12.5 },
-  // Teljes oldalas lap: Androidon a teteje lekerekített (iOS-en a pageSheet maga kerekít).
-  setScreen: { flex: 1, backgroundColor: C.bg, ...(Platform.OS === 'android' ? { borderTopLeftRadius: SH.sheet, borderTopRightRadius: SH.sheet, overflow: 'hidden' } : null) },
+  setScreen: { flex: 1, backgroundColor: C.bg },
   setTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingTop: 14, paddingBottom: 10 },
   setTopBtn: { minWidth: 64, height: 36, justifyContent: 'center' },
   setTopTitle: { color: C.text, fontSize: 17, fontWeight: W('700') },
@@ -371,7 +370,7 @@ const baseStyles = themedStyles(() => {
   thLabelDot: { width: 9, height: 9, borderRadius: 5, marginRight: 6 },
   rxWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingBottom: 12 },
   rxPill: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.gray, borderRadius: SQ, borderWidth: 1, borderColor: C.gray, paddingHorizontal: 9, paddingVertical: 4 },
-  rxPillOn: { borderColor: C.blue },
+  rxPillOn: { borderColor: C.blue, borderTopColor: C.blue },
   rxEmoji: { fontSize: 14 },
   rxCount: { color: C.soft, fontSize: 12.5, fontWeight: W('700') },
   rxAdd: { width: 30, height: 28, borderRadius: SQ, backgroundColor: C.gray, alignItems: 'center', justifyContent: 'center' },

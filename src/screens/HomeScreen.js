@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { liquidHead } from '../components/glass/GlassTop';
 import { NotifCard } from '../components/NotifCard';
 import { PinPicker } from '../components/PinPicker';
 import { PullScroll } from '../components/PullScroll';
@@ -69,7 +70,8 @@ export function HomeScreen({
             // Ugyanaz a háttér, mint a wrapped első diája (zöld színátmenet, lassan forgó körök), ugyanazzal a mozgással.
             // Balról jobbra húzva eltüntethető (az adott évre végleg, a megnézettnél is eltűnik).
             <SwipeDismiss
-              style={{ marginBottom: 8 }}
+              // Liquid Glass módban a fejléc kapszulája lelóg a lista tetejéig, ezért a kártya lejjebb kezdődik.
+              style={{ marginTop: liquidHead() ? 12 : 0, marginBottom: 8 }}
               radius={SH.card}
               icon="trash"
               label={T2('Törlés', 'Delete')}

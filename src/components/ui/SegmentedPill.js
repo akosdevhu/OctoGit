@@ -46,7 +46,11 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
   const m3 = isM3('seg');
   const liquid = partKit('seg') === 'liquidglass';
   const live = useLiveGlass(liquid, !!backdrop);
-  const { pad: SEG_PAD, h: SEG_H, grow: baseGrow, border } = geoFor(m3);
+  const { pad: SEG_PAD, h: baseH, grow: baseGrow, border } = geoFor(m3);
+  // Liquid Glass fejlécnél a váltó a felső gombsorhoz igazodik: ugyanolyan magas, és ugyanott kezdődik és ér véget.
+  const inline = partKit('head') === 'liquidglass';
+  const trayH = inline ? 46 : m3 ? 40 : 44;
+  const SEG_H = baseH + trayH - (m3 ? 40 : 44);
   const SEG_GROW = liquid ? 9 : baseGrow; // üvegnél lenyomva túlnő a tálcán, mint az alsó sávon
   const hooks = useRef({ move: () => {}, rest: () => {} }).current;
   hooks.spring = liquid ? { kF: 380, cF: 29, kS: 150, cS: 15 } : undefined; // az alsó sáv rugózása
@@ -63,9 +67,19 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
   const tp = useRef(new Animated.Value(init)).current;
   const cur = useRef(init);
   const geo = useRef({ left: [], full: [] });
+  // A jelölő a fülek ténylegesen lemért helyét követi (nem a tálca szélességéből számolt értéket), így mindig
+  // pontosan a felirat mögött van, bármekkora is a keret vagy a belső margó. Mérés előtt a számolt érték él.
+  const [items, setItems] = useState({});
+  const [laneX, setLaneX] = useState(0);
+  const at = (i) => items[options[i].key];
   geo.current = {
-    left: options.map((_, i) => SEG_PAD + i * segW),
-    full: options.map(() => segW),
+    left: options.map((_, i) => (at(i) ? at(i).x - laneX : SEG_PAD + i * segW)),
+    full: options.map((_, i) => (at(i) ? at(i).width : segW)),
+  };
+  const geoKey = JSON.stringify(geo.current);
+  const measure = (key) => (e) => {
+    const { x, width } = e.nativeEvent.layout;
+    setItems((m) => (m[key] && m[key].x === x && m[key].width === width ? m : { ...m, [key]: { x, width } }));
   };
   const engine = useRef(null);
   if (!engine.current) engine.current = makePillEngine(pillL, pillW, squash, init, () => geo.current, hooks);
@@ -79,7 +93,7 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
   }, [tp]);
   useEffect(() => {
     if (segW > 0) engine.current.jump(cur.current);
-  }, [segW, n]);
+  }, [segW, n, geoKey]);
   useEffect(() => {
     tp.setValue(cur.current);
     if (segW > 0) engine.current.jump(cur.current);
@@ -133,20 +147,22 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
   // A jelölő magassága és szélessége: a nézet és a fényperem ugyanebből dolgozik.
   const thumbH = Animated.subtract(grow.interpolate({ inputRange: [0, 1], outputRange: [SEG_H, SEG_H + 2 * SEG_GROW] }), squash);
   const thumbW = Animated.add(pillW, grow.interpolate({ inputRange: [0, 1], outputRange: [0, 2 * SEG_GROW] }));
+  // A jelölő fentről és lentről ugyanakkora közzel van rögzítve, így a két rés mindig egyforma.
+  const gap = (trayH - SEG_H) / 2 - (m3 ? 1 : 0); // M3-ban a tálca 1 dp-s kerete is beleszámít
+  const thumbInset = Animated.add(grow.interpolate({ inputRange: [0, 1], outputRange: [gap, gap - SEG_GROW] }), Animated.multiply(squash, 0.5));
   return (
-    <View style={styles.segWrap}>
+    <View style={[styles.segWrap, inline && styles.segWrapInline]}>
       <View
-        style={[styles.segPill, m3 && styles.segPillM3, m3 && noBorders() && { borderWidth: 1, borderColor: 'transparent' }, liquid && styles.segClear, liquid && backdrop && styles.segOver, live && styles.segLive]}
+        style={[styles.segPill, m3 && styles.segPillM3, m3 && noBorders() && { borderWidth: 1, borderColor: 'transparent' }, liquid && styles.segClear, liquid && backdrop && styles.segOver, live && styles.segLive, inline && { height: trayH, borderRadius: trayH / 2 }]}
         onLayout={(e) => setW(e.nativeEvent.layout.width)}
         {...pan.panHandlers}
         onTouchStart={() => animGrow(1)}
         onTouchEnd={() => animGrow(0)}
         onTouchCancel={() => animGrow(0)}
       >
-        {liquid && <LiquidFill r={22} live={live} backdrop={backdrop} />}
-        {/* A jelölő függőleges helyét a középre igazítás adja (nem számolt top érték), ugyanahhoz a
-            dobozhoz képest, amit a tálca üvege is kitölt. Nyúláskor így fent és lent egyformán lóg túl. */}
-        <View pointerEvents="none" style={styles.segThumbLane}>
+        {liquid && <LiquidFill r={trayH / 2} live={live} backdrop={backdrop} />}
+        {/* A jelölő sávja ugyanaz a doboz, amit a tálca üvege is kitölt. */}
+        <View pointerEvents="none" style={styles.segThumbLane} onLayout={(e) => setLaneX(e.nativeEvent.layout.x)}>
           {segW > 0 && (
             <Animated.View
               pointerEvents="none"
@@ -155,7 +171,8 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
                 !depthOn && FLAT_SHADOW,
                 liquid && [FLAT_SHADOW, styles.segThumbGlass],
                 {
-                  height: thumbH,
+                  top: thumbInset,
+                  bottom: thumbInset,
                   left: Animated.subtract(pillL, grow.interpolate({ inputRange: [0, 1], outputRange: [0, SEG_GROW] })),
                   width: thumbW,
                 },
@@ -167,7 +184,7 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
           )}
         </View>
         {options.map((o, i) => (
-          <Btn key={o.key} style={styles.segItem} onPress={() => onChange(i)} activeOpacity={0.8}>
+          <Btn key={o.key} onLayout={measure(o.key)} style={styles.segItem} onPress={() => onChange(i)} activeOpacity={0.8}>
             <Text numberOfLines={1} style={[sharedStyles.segText, m3 && styles.segTextM3]}>{tr(o.label)}</Text>
             <Animated.View
               key={depthOn ? 'g' : 'f'}
@@ -187,7 +204,8 @@ export const SegmentedPill = React.memo(function SegmentedPill({ options, onChan
 });
 
 const styles = themedStyles(() => ({
-  segWrap: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8 },
+  segWrap: { paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 8 },
+  segWrapInline: { paddingLeft: 11, paddingRight: 16, paddingTop: 8 },
   segPill: {
     flexDirection: 'row',
     height: 44,
@@ -202,8 +220,8 @@ const styles = themedStyles(() => ({
   segThumbGlass: { backgroundColor: 'rgba(255,255,255,0.09)' },
   segPillM3: { height: 40, padding: 0, backgroundColor: noBorders() ? C.gray : 'transparent', borderWidth: 1, borderColor: C.mdBorder },
   segTextM3: { fontWeight: '500', fontSize: 14, letterSpacing: 0.1, color: C.soft },
-  segThumbLane: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, justifyContent: 'center', alignItems: 'flex-start' },
-  segThumb: { borderRadius: 40, backgroundColor: isM3('seg') ? C.btn : C.btnHi, ...(isM3('seg') ? null : GLASS) },
+  segThumbLane: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, },
+  segThumb: { position: 'absolute', borderRadius: 40, backgroundColor: isM3('seg') ? C.btn : C.btnHi, ...(isM3('seg') ? null : GLASS) },
   // Saját lekerekítés: a nyomás-hullám és az állapotréteg a pirulát követi, nem téglalapot rajzol.
   segItem: { flex: 1, alignItems: 'center', justifyContent: 'center', zIndex: 2, elevation: 4, borderRadius: 40, backgroundColor: 'transparent' },
   segOnLayer: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },

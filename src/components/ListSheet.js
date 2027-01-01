@@ -10,11 +10,11 @@ import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';
 
 // children: a lap fölé nyíló további oldal (pl. commit részletei).
-export function ListSheet({ data, onClose, children }) {
+export function ListSheet({ data, onClose, children, page }) {
   const gh = useGhLinks();
   if (!data) return null;
   return (
-    <SetShell title={tr(data.title)} onClose={onClose} grow={!data.loading && data.items.length > 0}>
+    <SetShell page={page} title={tr(data.title)} onClose={onClose} grow={!data.loading && data.items.length > 0}>
       {gh.layer}
       {children}
       {data.loading ? (

@@ -31,6 +31,7 @@ export function CommitList({ owner, name, token, onClose }) {
   }, [owner, name, token]);
   return (
     <ListSheet
+      page
       data={{
         title: 'Commits',
         loading: state.loading,

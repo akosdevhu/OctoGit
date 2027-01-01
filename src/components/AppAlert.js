@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, Modal, Alert, Animated, StyleSheet } from 'react-native';
 import { Btn } from './ui/Btn';
 import { C, GLASS, SQ } from '../theme/colors';
+import { useGlassOff, AMOLED } from '../storage/glassOff';
 import { isM3, themedStyles, partKit } from '../theme/theme';
 
 let ALERT_HOST = null;
@@ -43,19 +44,39 @@ export function AppAlertHost() {
       }
     }, 280);
   };
-  const liquid = partKit('dialog') === 'liquidglass';
-  const glass = liquid && PANEL_GLASS;
+  const glass = partKit('dialog') === 'liquidglass' && PANEL_GLASS;
   // Az üveges alert kilépő áttűnése alatt még az utolsó tartalom látszik.
   const last = useRef(null);
   if (cfg) last.current = cfg;
   const shown = cfg || (glass ? last.current : null);
+  const cancelBtn = shown && shown.buttons.find((b) => b.style === 'cancel');
+  const card = <AlertCard shown={shown} onPress={close} />;
+  const dismiss = () => cfg && close(cancelBtn);
+  if (glass) {
+    return (
+      <GlassFade visible={!!cfg} onBack={dismiss}>
+        {card}
+      </GlassFade>
+    );
+  }
+  return (
+    <Modal visible={!!cfg} transparent animationType="fade" statusBarTranslucent onRequestClose={dismiss}>
+      {card}
+    </Modal>
+  );
+}
+
+// Maga az ablak. inline: beágyazott minta (élő üveg és sötétítés nélkül).
+export function AlertCard({ shown, onPress, inline }) {
+  const liquid = partKit('dialog') === 'liquidglass';
+  const glass = liquid && PANEL_GLASS && !inline;
+  const off = useGlassOff();
   const buttons = shown ? shown.buttons : [];
-  const cancelBtn = buttons.find((b) => b.style === 'cancel');
   const m3 = isM3('dialog');
   const row = m3 || buttons.length === 2;
-  const card = (
-    <View style={styles.alertBack}>
-      <View style={[styles.alertCard, liquid && { backgroundColor: 'rgba(30,30,30,0.9)', borderWidth: 0 }, glass && { backgroundColor: 'transparent' }]}>
+  return (
+    <View style={[styles.alertBack, inline && INLINE_BACK]}>
+      <View style={[styles.alertCard, liquid && { backgroundColor: 'rgba(30,30,30,0.9)', borderWidth: 0 }, glass && { backgroundColor: 'transparent' }, liquid && off && !glass && { backgroundColor: AMOLED }]}>
         {glass ? <LiquidPanel r={m3 ? 28 : 22} /> : liquid && <LiquidShine r={22} />}
         {!!shown && !!shown.title && <Text style={styles.alertTitle}>{shown.title}</Text>}
         {!!shown && !!shown.message && <Text style={styles.alertBody}>{shown.message}</Text>}
@@ -76,7 +97,7 @@ export function AppAlertHost() {
                         !cancel && !destructive && GLASS,
                       ]
                 }
-                onPress={() => close(b)}
+                onPress={() => onPress && onPress(b)}
               >
                 <Text
                   style={[
@@ -94,21 +115,11 @@ export function AppAlertHost() {
         </View>
       </View>
     </View>
-  );
-  const dismiss = () => cfg && close(cancelBtn);
-  if (glass) {
-    return (
-      <GlassFade visible={!!cfg} onBack={dismiss}>
-        {card}
-      </GlassFade>
-    );
-  }
-  return (
-    <Modal visible={!!cfg} transparent animationType="fade" statusBarTranslucent onRequestClose={dismiss}>
-      {card}
-    </Modal>
+  
   );
 }
+
+const INLINE_BACK = { flex: 0, padding: 0, backgroundColor: 'transparent', alignSelf: 'stretch' };
 
 // Áttűnő réteg a legfelső ablakon (a Modal "fade" animációja helyett).
 function GlassFade({ visible, onBack, children }) {

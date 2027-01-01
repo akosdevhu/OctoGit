@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { View, Text, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from '../components/ui/Btn';
@@ -6,8 +6,12 @@ import { MD_MAX_LINES, MONO } from '../config/constants';
 
 // Alapból a markdown teljes egészében megjelenik. Csak ahol a hívó `pageLines`-t ad (az Explore összecsukható kiadási leírásai), épül fel először ennyi sor, a többi a "Továbbiak" gombra.
 const MD_PAGE_STEP = 700;
+// A hosszú szöveg adagokban épül fel, így a képernyő azonnal megjelenik és közben is reagál.
+const MD_FIRST_BLOCKS = 16;
+const MD_NEXT_BLOCKS = 24;
 import { T2, tr } from '../i18n/index';
 import { Inline } from './Inline';
+import { MdBoundary } from './MdBoundary';
 import { MdTable } from './MdTable';
 import { highlightCode } from './highlight';
 import { htmlToMd, mapOutsideFences, splitDetails } from './html';
@@ -298,24 +302,63 @@ function cutText(text, limit) {
   return { head: lines.slice(0, cut).join('\n'), more: cut < lines.length && cut < MD_MAX_LINES };
 }
 
-export function MiniMd({ text, ctx, pageLines }) {
+export function MiniMd(props) {
+  return (
+    <MdBoundary
+      resetKey={props.text}
+      fallback={(error) => (
+        // A hibaüzenet és a nyers szöveg eleje látszik, hogy a hiba oka kideríthető legyen.
+        <View style={styles.mdRoot}>
+          <Text style={styles.mdErrText} selectable>
+            {T2('Ezt a leírást nem sikerült megjeleníteni: ', 'This text could not be rendered: ')}
+            {String((error && error.message) || error).slice(0, 300)}
+          </Text>
+          <Text style={styles.mdCodeText}>{String(props.text || '').slice(0, 4000)}</Text>
+        </View>
+      )}
+    >
+      <MiniMdBody {...props} />
+    </MdBoundary>
+  );
+}
+
+function MiniMdBody({ text, ctx, pageLines }) {
   const [limit, setLimit] = useState(pageLines || 0);
   const { nodes, more } = useMemo(() => {
     const { head, more: hasMore } = limit ? cutText(String(text || ''), limit) : { head: String(text || ''), more: false };
-    const segs = splitDetails(head);
-    const list = segs.map((s, idx) =>
-      s.md !== undefined ? (
-        <View key={`m${idx}`}>{renderBlocks(mapOutsideFences(s.md, htmlToMd), ctx, `m${idx}`)}</View>
-      ) : (
-        <MdDetails key={`d${idx}`} summary={s.summary} body={s.body} ctx={ctx} />
-      )
+    const list = splitDetails(head).map((s, idx) =>
+      s.md !== undefined
+        ? { key: `m${idx}`, els: renderBlocks(mapOutsideFences(s.md, htmlToMd), ctx, `m${idx}`) }
+        : { key: `d${idx}`, details: s }
     );
     return { nodes: list, more: hasMore };
   }, [text, ctx, limit]);
+
+  const total = nodes.reduce((sum, n) => sum + (n.els ? n.els.length : 1), 0);
+  const [shown, setShown] = useState(MD_FIRST_BLOCKS);
+  useEffect(() => {
+    if (shown >= total) return undefined;
+    const t = setTimeout(() => setShown((n) => n + MD_NEXT_BLOCKS), 30);
+    return () => clearTimeout(t);
+  }, [shown, total]);
+
+  let left = shown;
+  const visible = [];
+  for (const n of nodes) {
+    if (left <= 0) break;
+    if (n.els) {
+      visible.push(<View key={n.key}>{n.els.slice(0, left)}</View>);
+      left -= n.els.length;
+    } else {
+      visible.push(<MdDetails key={n.key} summary={n.details.summary} body={n.details.body} ctx={ctx} />);
+      left -= 1;
+    }
+  }
+
   return (
     <View style={styles.mdRoot}>
-      {nodes}
-      {more && (
+      {visible}
+      {more && shown >= total && (
         <Btn style={styles.mdMore} onPress={() => setLimit((n) => n + MD_PAGE_STEP)}>
           <Text style={styles.mdMoreText}>{T2('Továbbiak', 'Show more')}</Text>
         </Btn>
@@ -372,6 +415,7 @@ export const GhReadme = React.memo(function GhReadme({ text, ctx, scrollRef }) {
 
 const styles = themedStyles(() => ({
   mdRoot: { width: '100%', overflow: 'hidden' },
+  mdErrText: { color: C.mdMuted, fontSize: 13, marginBottom: 12 },
   ghMd: { backgroundColor: C.card, padding: 16 },
   mdMarker: { width: 32, alignItems: 'flex-end', paddingRight: 8 },
   mdAlert: { borderLeftWidth: 4, paddingVertical: 8, paddingLeft: 16, marginBottom: 16 },

@@ -3,7 +3,27 @@ import { bumpWrapped } from './wrapped';
 
 const VIEWS_FILE = FS && FS.documentDirectory ? `${FS.documentDirectory}octogit_views.json` : null;
 
-const FREQ_MIN_VIEWS = 3;
+// „Gyakran nézett”: az elmúlt 30 napban legalább 3 külön napon megnyitott repó.
+// Az egy napon belüli többszöri megnyitás (vissza-előre lépkedés) egynek számít.
+const FREQ_MIN_DAYS = 3;
+const FREQ_WINDOW_DAYS = 30;
+
+const listeners = new Set();
+
+export function onViewsChanged(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+const notify = () => listeners.forEach((fn) => fn());
+
+// Helyi idő szerinti napsorszám.
+const dayOf = (ts) => Math.floor((ts - new Date(ts).getTimezoneOffset() * 60000) / 86400000);
+
+// A régi bejegyzésekben ({ n, t }) nincs napi előzmény, ezért csak az utolsó megnyitás napja ismert.
+const daysOf = (e) => (Array.isArray(e.d) ? e.d : e.t ? [dayOf(e.t)] : []);
+
+const recentDays = (e, today) => daysOf(e).filter((x) => today - x < FREQ_WINDOW_DAYS);
 
 let REPO_VIEWS = null;
 
@@ -63,6 +83,7 @@ export function dropViewsCache() {
   clearTimeout(viewsTimer);
   REPO_VIEWS = null;
   viewsLoading = null;
+  notify();
 }
 
 export async function trackRepoView(owner, name) {
@@ -70,9 +91,17 @@ export async function trackRepoView(owner, name) {
   try {
     const v = await ensureViews();
     const k = `${owner}/${name}`;
-    const cur = v[k] || { n: 0, t: 0 };
-    v[k] = { n: cur.n + 1, t: Date.now() };
+    // A GitHub-nevek nem kis- és nagybetűérzékenyek: ugyanaz a repó egy bejegyzés marad.
+    const low = k.toLowerCase();
+    const old = Object.keys(v).find((x) => x.toLowerCase() === low);
+    const cur = (old && v[old]) || { n: 0, t: 0 };
+    const now = Date.now();
+    const today = dayOf(now);
+    const days = recentDays(cur, today).filter((x) => x !== today);
+    if (old && old !== k) delete v[old];
+    v[k] = { n: cur.n + 1, t: now, d: [...days, today] };
     saveViewsSoon();
+    notify();
     bumpWrapped('views', k);
   } catch (e) {
   }
@@ -81,9 +110,14 @@ export async function trackRepoView(owner, name) {
 export async function frequentRepos() {
   try {
     const v = await ensureViews();
-    return Object.keys(v)
-      .filter((k) => v[k] && v[k].n >= FREQ_MIN_VIEWS)
-      .sort((a, b) => v[b].n - v[a].n || v[b].t - v[a].t)
+    const today = dayOf(Date.now());
+    const count = {};
+    Object.keys(v).forEach((k) => {
+      if (v[k]) count[k] = recentDays(v[k], today).length;
+    });
+    return Object.keys(count)
+      .filter((k) => count[k] >= FREQ_MIN_DAYS)
+      .sort((a, b) => count[b] - count[a] || v[b].t - v[a].t)
       .slice(0, 15);
   } catch (e) {
     return [];

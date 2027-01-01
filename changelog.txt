@@ -1,5 +1,5 @@
-- Fork & Ágak: Megtekinthetőek a fork repók, és váltani lehet az ágak között.
-- wrapped értesítés: A kezdőoldalon megjelenik egy animált wrapped értesítés (megtekintés után eltűnik)
-- Küldés Orion Store ba: integrált orins tore beküldő gomb, minden fontos információvalami kellhet a bekülséshez (kiadásoknál elérhető)
-- Alkalmazás könnytése a gyors futás érdekében
-- Kisebb UI finohangolások
+Új Liquid Glass fejléc, és navbar
+User Guide: Használati kézikönyv hogy a rejtett funkciókat is ismerd
+Badge ikonok megjeleítése a readme-ben javítva
+UI egységesítve
+Animációs finomhangolások

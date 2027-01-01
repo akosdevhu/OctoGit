@@ -44,7 +44,8 @@ export function UpdateScreen({ visible, onClose, update, checking, checkedAt, on
   };
 
   return (
-    <SetShell visible={visible} title={T2('Frissítés', 'Update')} onClose={onClose} grow>
+    <SetShell
+      page visible={visible} title={T2('Frissítés', 'Update')} onClose={onClose} grow>
       {update ? (
         <View style={{ alignItems: 'center', marginTop: 8, marginBottom: 24 }}>
           <View style={styles.updScreenIcon}>
@@ -69,9 +70,9 @@ export function UpdateScreen({ visible, onClose, update, checking, checkedAt, on
           <Text style={[sharedStyles.profileLogin, { textAlign: 'center', paddingHorizontal: 40, marginTop: 6, lineHeight: 20 }]}>
             {T2('Az OctoGit legújabb verzióját használod. Minden újdonság már rajtad van.', 'You are using the latest version of OctoGit. Everything new is already on your phone.')}
           </Text>
-          <View style={styles.updVerPill}>
+          <GlassCard as={View} style={styles.updVerPill}>
             <Text style={styles.updVerPillText}>{cur ? `v${cur}` : 'OctoGit'}</Text>
-          </View>
+          </GlassCard>
           {OTA_ENABLED && !!checkedAt && (
             <Text style={styles.updCheckedAt}>
               {T2('Utoljára ellenőrizve', 'Last checked')}

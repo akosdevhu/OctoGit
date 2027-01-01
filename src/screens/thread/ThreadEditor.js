@@ -2,8 +2,9 @@ import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, TextInput, ActivityIndicator } from 'react-native';
 import { appAlert } from '../../components/AppAlert';
 import { HistoryBtns, MdEditor, useMdEditor } from '../../components/editor/MdEditor';
+import { AttachButtons } from '../../components/editor/AttachButtons';
 import { Btn } from '../../components/ui/Btn';
-import { tr } from '../../i18n/index';
+import { T2, tr } from '../../i18n/index';
 import { FormShell } from './ThreadParts';
 import { useMe } from './shared';
 import { ghSend } from '../../services/githubApi';
@@ -12,7 +13,7 @@ import { sharedStyles } from '../../styles/shared';
 import { C } from '../../theme/colors';
 import { withDetail } from '../../utils/errors';
 
-export function ThreadEditor({ cfg, owner, name, number, token, issue, isPr, canToggle, ctx, onClose, onDone }) {
+export function ThreadEditor({ cfg, owner, name, number, token, issue, isPr, canToggle, canPush, isPrivate, ctx, onClose, onDone }) {
   const me = useMe();
   const mode = cfg.mode;
   const base = `/repos/${owner}/${name}`;
@@ -25,6 +26,7 @@ export function ThreadEditor({ cfg, owner, name, number, token, issue, isPr, can
   const [reason, setReason] = useState('completed');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
+  const [uploading, setUploading] = useState(0);
   const posted = useRef(false);
   const alive = useRef(true);
   const closed = issue.state === 'closed';
@@ -51,6 +53,10 @@ export function ThreadEditor({ cfg, owner, name, number, token, issue, isPr, can
 
   const submit = async (toggle) => {
     if (busy) return;
+    if (uploading) {
+      setErr(T2('Várd meg, amíg a feltöltés befejeződik.', 'Wait for the upload to finish.'));
+      return;
+    }
     setErr('');
     const body = ed.text.trim();
     try {
@@ -148,6 +154,11 @@ export function ThreadEditor({ cfg, owner, name, number, token, issue, isPr, can
       )}
       <Text style={[sharedStyles.editLabel, { marginTop: 8 }]}>{tr(mode === 'review' ? 'Üzenet' : 'Szöveg')}</Text>
       <MdEditor ed={ed} ctx={ctx} minHeight={mode === 'review' ? 140 : 200} autoFocus={mode !== 'edit-issue'} placeholder="Írj valamit…" />
+      <AttachButtons
+        target={{ owner, name, token, canPush, isPrivate }}
+        onBusy={(d) => alive.current && setUploading((n) => n + d)}
+        onAdd={(f) => ed.insert(f.md)}
+      />
 
       {mode === 'comment' && canToggle && !closed && !isPr && (
         <View>

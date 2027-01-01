@@ -8,9 +8,11 @@ import { sharedStyles } from '../../styles/shared';
 import { C } from '../../theme/colors';
 import { CLASSIC_SQ, themedStyles } from '../../theme/theme';
 import { ListInput } from '../../components/editor/ListInput';
+import { AttachButtons } from '../../components/editor/AttachButtons';
+import { ic } from '../../theme/icons';
 
 // A GitHub issue-űrlap (.yml) mezői.
-export function IssueFormFields({ fields, values, onChange, ctx }) {
+export function IssueFormFields({ fields, values, onChange, ctx, target, onAttach, onBusy }) {
   return fields.map((f, i) => {
     const a = f.attributes;
     if (f.type === 'markdown') return <MiniMd key={i} text={a.value} ctx={ctx} />;
@@ -42,6 +44,21 @@ export function IssueFormFields({ fields, values, onChange, ctx }) {
           })}
         </View>
       );
+    } else if (f.type === 'upload') {
+      input = (
+        <View>
+          {v.map((file, j) => (
+            <View key={file.url} style={styles.file}>
+              <Ionicons name="document-attach-outline" size={18} color={ic('document-attach-outline')} />
+              <Text style={styles.checkText} numberOfLines={1}>{file.name}</Text>
+              <Btn style={sharedStyles.miniBtn} onPress={() => onChange(i, v.filter((_, k) => k !== j))}>
+                <Ionicons name="trash-outline" size={16} color={ic('trash-outline')} />
+              </Btn>
+            </View>
+          ))}
+          <AttachButtons target={target} onBusy={onBusy} accept={f.validations && f.validations.accept} onAdd={(file) => onAttach(i, file)} />
+        </View>
+      );
     } else {
       const multi = f.type !== 'input';
       input = (
@@ -54,6 +71,15 @@ export function IssueFormFields({ fields, values, onChange, ctx }) {
           multiline={multi}
         />
       );
+      // Mint a GitHubon: a szövegdobozhoz is lehet csatolni, kivéve ha kódblokként jelenik meg (`render`).
+      if (f.type === 'textarea' && !a.render) {
+        input = (
+          <View>
+            {input}
+            <AttachButtons target={target} onBusy={onBusy} onAdd={(file) => onAttach(i, file)} />
+          </View>
+        );
+      }
     }
 
     return (
@@ -73,6 +99,7 @@ const styles = themedStyles(() => ({
   field: { marginTop: 14 },
   label: { color: C.text, fontSize: 14.5, fontWeight: '700', marginBottom: 4 },
   area: { minHeight: 110, textAlignVertical: 'top' },
+  file: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
   check: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   checkText: { color: C.text, fontSize: 14, flex: 1 },
 }));

@@ -16,7 +16,7 @@ export function FileImage({ uri }) {
   return (
     <GlassCard as={View} style={styles.fileImgBox}>
       {ratio ? (
-        <Image source={{ uri }} resizeMode="contain" style={{ width: '100%', aspectRatio: ratio }} />
+        <Image source={{ uri }} resizeMode="contain" resizeMethod="resize" style={{ width: '100%', aspectRatio: ratio }} />
       ) : (
         <ActivityIndicator color={C.muted} style={{ margin: 24 }} />
       )}

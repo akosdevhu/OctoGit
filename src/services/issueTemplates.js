@@ -27,6 +27,7 @@ export const initialValues = (fields) =>
   fields.map((f) => {
     const a = f.attributes || {};
     if (f.type === 'checkboxes') return (a.options || []).map(() => false);
+    if (f.type === 'upload') return [];
     if (f.type === 'dropdown') return a.default != null && a.options ? [a.options[a.default]] : [];
     return a.value ? String(a.value) : '';
   });
@@ -55,6 +56,7 @@ export const formToBody = (fields, values) =>
       const v = values[k];
       let out;
       if (f.type === 'checkboxes') out = (a.options || []).map((o, j) => `- [${v[j] ? 'X' : ' '}] ${optionLabel(o)}`).join('\n');
+      else if (f.type === 'upload') out = v.map((file) => file.md).join('\n\n') || '_No response_';
       else if (f.type === 'dropdown') out = v.map(optionLabel).join(', ') || 'None';
       else if (!v.trim()) out = '_No response_';
       else out = a.render ? `\`\`\`${a.render}\n${v}\n\`\`\`` : v;

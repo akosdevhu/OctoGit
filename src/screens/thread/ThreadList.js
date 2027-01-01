@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useRef, useEffect, useCallback } from 'react';
-import { View, Text, ActivityIndicator } from 'react-native';
-import { AppModal as Modal } from '../../components/glass/GlassLayer';
+import { View, Text, ActivityIndicator, Platform, StatusBar } from 'react-native';
+import { SlideModal, withSlide } from '../../components/PageModal';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from '../../components/ui/Btn';
 import { AText } from '../../i18n/hooks';
@@ -16,11 +16,18 @@ import { isDemoRepo } from '../../services/demo/demoData';
 import { useGhLinks } from '../../navigation/ghLinks';
 import { makeGo } from '../../navigation/ghNav';
 import { Wallpaper } from '../../components/Wallpaper';
+import { GlassTop, HeadBtn, glassTopHeight, liquidHead, useBackdropName } from '../../components/glass/GlassTop';
+import { ListBackdrop } from '../../components/glass/ListBackdrop';
 import { GlassCard } from '../../components/glass/GlassCard';
 import { BounceScroll } from '../../components/glass/BounceScroll';
 
-export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
+function ThreadListBase({ owner, name, token, kind, onClose, onNew }) {
   const isPr = kind === 'pr';
+  // Liquid Glass módban nincs fejlécsáv: a tartalom a lebegő üvegelemek mögött görög.
+  const liquid = liquidHead();
+  const backdrop = useBackdropName();
+  const headTop = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 8 : 52;
+  const headInset = liquid ? glassTopHeight(headTop) : 0;
   const [state, setState] = useState('open');
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
@@ -57,29 +64,44 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
     load(state, 1);
   }, [state, load]);
 
-  return (
-    <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={sharedStyles.repoWrap}>
-        <Wallpaper />
-        <View style={sharedStyles.repoHead}>
-          <Btn style={sharedStyles.roundBtn} onPress={onClose}>
-            <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
-          </Btn>
-          <View style={{ flex: 1 }}>
-            <Text style={sharedStyles.repoOver} numberOfLines={1}>
-              <Text onPress={go.user(owner)}>{owner}</Text>
-              /
-              <Text onPress={go.repo(owner, name)}>{name}</Text>
-            </Text>
-            <Text style={sharedStyles.repoTitle} numberOfLines={1}>{isPr ? 'Pull requests' : 'Issues'}</Text>
-          </View>
+  const headText = isPr ? 'Pull requests' : 'Issues';
+  const overPath = (
+    <>
+        <Text onPress={go.user(owner)}>{owner}</Text>
+        /
+        <Text onPress={go.repo(owner, name)}>{name}</Text>
+    </>
+  );
+  const headRight = (
+    <>
           {(!!token || (!isPr && isDemoRepo(owner, name))) && (
-            <Btn style={sharedStyles.roundBtn} onPress={onNew}>
+            <HeadBtn style={sharedStyles.roundBtn} onPress={onNew}>
               <Ionicons name="add" size={22} color={ic('add')} />
-            </Btn>
+            </HeadBtn>
           )}
-        </View>
-        <BounceScroll contentContainerStyle={sharedStyles.repoBody} showsVerticalScrollIndicator={false}>
+    </>
+  );
+
+  return (
+    <SlideModal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <View style={[sharedStyles.repoWrap, liquid && { paddingTop: 0 }]}>
+        <Wallpaper />
+        {!liquid && (
+          <View style={sharedStyles.repoHead}>
+            <Btn style={sharedStyles.roundBtn} onPress={onClose}>
+              <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
+            </Btn>
+            <View style={{ flex: 1 }}>
+              <Text style={sharedStyles.repoOver} numberOfLines={1}>
+                {overPath}
+              </Text>
+              <Text style={sharedStyles.repoTitle} numberOfLines={1}>{headText}</Text>
+            </View>
+            {headRight}
+          </View>
+        )}
+        <ListBackdrop name={backdrop}>
+        <BounceScroll contentContainerStyle={[sharedStyles.repoBody, liquid && { paddingTop: headInset }]} showsVerticalScrollIndicator={false}>
           <View style={sharedStyles.segRow}>
             <Btn style={[sharedStyles.seg, state === 'open' && sharedStyles.segOn]} onPress={() => setState('open')}>
               <Text style={sharedStyles.segText}>{tr('Nyitott')}</Text>
@@ -132,6 +154,8 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
             </Btn>
           )}
         </BounceScroll>
+        </ListBackdrop>
+        {liquid && <GlassTop source={backdrop} top={headTop} over={overPath} title={headText} onBack={onClose} right={headRight} />}
         {!!open && (
           <ThreadScreen
             target={{ owner, name, number: open }}
@@ -142,6 +166,8 @@ export function ThreadList({ owner, name, token, kind, onClose, onNew }) {
         )}
         {nav.layer}
       </View>
-    </Modal>
+    </SlideModal>
   );
 }
+
+export const ThreadList = withSlide(ThreadListBase);

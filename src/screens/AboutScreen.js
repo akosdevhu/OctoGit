@@ -67,7 +67,8 @@ export function AboutScreen({ visible, onClose, token, starredSet, onToggleStar,
   };
 
   return (
-    <SetShell visible={visible} title={tr('Névjegy')} onClose={onClose} grow>
+    <SetShell
+      page visible={visible} title={tr('Névjegy')} onClose={onClose} grow>
       <View style={{ alignItems: 'center', marginTop: 8, marginBottom: 26 }}>
         <Image source={OCTO_SPRITE} style={{ width: 84, height: Math.round(84 * OCTO_SPRITE_RATIO) }} resizeMode="contain" />
         <Text style={sharedStyles.profileName}>Octogit</Text>

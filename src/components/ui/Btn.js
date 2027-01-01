@@ -3,9 +3,10 @@ import { StyleSheet, Pressable, Animated, View } from 'react-native';
 import { borderInset, GlassSheen } from '../glass/GlassSheen';
 import { LiquidShine, outsetOf, PANEL_GLASS, GlassSourceContext } from '../glass/LiquidShine';
 import { useGlassStage } from '../glass/GlassLayer';
-import { CARD_LOOK, DIM } from '../glass/GlassCard';
+import { CARD_LOOK, DIM } from '../glass/cardLook';
 import { useWallpaper } from '../../storage/wallpaper';
 import { GlassLib } from '../../lib/optional';
+import { useGlassOff, AMOLED, AMOLED_ON } from '../../storage/glassOff';
 import { C } from '../../theme/colors';
 import { PaperLib } from '../../lib/optional';
 import { alpha, isM3, LookContext, partKit, SH, useDepth } from '../../theme/theme';
@@ -58,6 +59,8 @@ const layerBase = (bg) => {
   const lum = 0.2126 * lin(p.r) + 0.7152 * lin(p.g) + 0.0722 * lin(p.b);
   return lum > 0.4 ? '#000000' : '#ffffff';
 };
+
+const isDark = (p) => !!p && Math.max(p.r, p.g, p.b) < 96;
 
 const layerColor = (bg, a) => alpha(layerBase(bg), a);
 
@@ -128,7 +131,8 @@ export function Btn({ style: styleIn, onPress, onPressIn, onPressOut, onHoverIn,
   const hasWallpaper = !!useWallpaper().uri;
   const stage = useGlassStage();
   const source = React.useContext(GlassSourceContext);
-  const live = liquid && PANEL_GLASS && hasWallpaper && !!stage;
+  const off = useGlassOff();
+  const live = !off && liquid && PANEL_GLASS && hasWallpaper && !!stage;
   const neutral = surface || flat.backgroundColor === C.card || flat.backgroundColor === C.gray;
   // A színes gombok (pl. zöld, piros) a saját színükkel színezik az üveget; világos színnél erősebben, hogy a sötét felirat olvasható maradjon.
   const tint = !live || neutral ? DIM : alpha(hex(bg), layerBase(flat.backgroundColor) === '#000000' ? 0.85 : 0.6);
@@ -140,6 +144,9 @@ export function Btn({ style: styleIn, onPress, onPressIn, onPressOut, onHoverIn,
       : surface && { backgroundColor: flat.backgroundColor === C.btnHi ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.07)' },
     // Az egyenletes keret elnyomná a sarkokban csillanó fényperemet.
     plainBorder && { borderColor: 'transparent', borderTopColor: 'transparent' },
+    // Kikapcsolt üveghatás: a semleges és sötét gombok feketék. A világos / élénk színűek (zöld, fehér ...)
+    // tömören megtartják a színüket, különben a sötét feliratuk eltűnne.
+    off && (neutral || isDark(bg)) && { backgroundColor: flat.backgroundColor === C.btnHi ? AMOLED_ON : AMOLED },
   ];
   const Glass = live ? GlassLib.AndroidGlassView : null;
   const stateLayer = m3 && hovered && (

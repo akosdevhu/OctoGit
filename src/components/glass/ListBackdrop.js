@@ -11,7 +11,7 @@ import { partKit } from '../../theme/theme';
 export function ListBackdrop({ name, children }) {
   if (!PANEL_GLASS) return children;
   const Source = GlassLib.GlassBackdropSource;
-  const glass = partKit('search') === 'liquidglass' || partKit('seg') === 'liquidglass';
+  const glass = partKit('search') === 'liquidglass' || partKit('seg') === 'liquidglass' || partKit('head') === 'liquidglass';
   return (
     <Source name={name} style={[sharedStyles.flex, glass && { backgroundColor: C.bg }]}>
       {glass && <Wallpaper />}

@@ -1,5 +1,5 @@
-import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, Animated, PanResponder, Easing } from 'react-native';
+import React, { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, Animated, PanResponder, Easing, Keyboard } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Btn } from './ui/Btn';
 import { RoundBtn } from './ui/RoundBtn';
@@ -10,11 +10,20 @@ import { updLabel } from '../services/updates';
 import { sharedStyles } from '../styles/shared';
 import { C, SQ } from '../theme/colors';
 import { TOP_INSET } from '../theme/insets';
-import { themedStyles, useDepth } from '../theme/theme';
+import { partKit, themedStyles } from '../theme/theme';
 import { Wallpaper } from './Wallpaper';
 import { useWallpaper } from '../storage/wallpaper';
+import { GlassPill } from './glass/GlassPill';
+import { SearchDock } from './SearchDock';
+import { moveTo } from '../theme/motion';
 
 const HEADER_SLIDE = 16;
+
+const CAPSULE_H = 46;
+// Belső margó (5) + profilkép (36) + köz (8) + a cím utáni hely (14).
+const CAPSULE_EXTRA = 63;
+// Melyik fülön melyik kereső kerül a kapszula mellé (a fül sorszáma szerint).
+const HEADER_SEARCH = { 1: 'repos', 3: 'explore' };
 
 const UPD_BIG_M = 12;
 
@@ -43,23 +52,28 @@ export const Header = React.memo(function Header({
 }) {
   useLang();
   const range = (i) => [i - 1, i, i + 1];
+  // A kapszula az aktuális fül címéhez simul.
+  const [titleWidths, setTitleWidths] = useState({});
 
   // A fül váltásáról esemény értesít (nem a görgetés minden képkockája), így a fejléc csak váltáskor rajzolódik újra.
   const [page, setPage] = useState(() => (pager ? pager.get() : 0));
+  const titleW = Math.ceil((TABS[page] && titleWidths[tr(TABS[page].label)]) || 0);
   useEffect(() => {
     if (!pager) return undefined;
     setPage(pager.get());
     return pager.subscribe((i) => setPage(i));
   }, [pager]);
 
+  // Liquid Glass módban nincs fejlécsáv, csak a profilkép és a cím mögött egy üvegkapszula.
+  const liquid = partKit('head') === 'liquidglass';
   const rights = useMemo(
     () => [
       null,
-      <RoundBtn icon="add" onPress={onAdd} />,
-      <RoundBtn icon="checkmark-done-outline" onPress={onMarkAll} />,
+      <RoundBtn icon="add" onPress={onAdd} style={liquid && styles.roundBig} glass={liquid} />,
+      <RoundBtn icon="checkmark-done-outline" onPress={onMarkAll} style={liquid && styles.roundBig} glass={liquid} />,
       null,
     ],
-    [onMarkAll, onAdd]
+    [onMarkAll, onAdd, liquid]
   );
 
   const wantPill = !!updateBanner && page === 0;
@@ -135,6 +149,66 @@ export const Header = React.memo(function Header({
       onUpdateDismiss && onUpdateDismiss();
     });
   }, [updOut, onUpdateDismiss]);
+  // Liquid Glass: fülváltáskor a kapszula, a cím helye és a kereső rugózva követi az új méretet, nem ugrik.
+  // (A szélesség nem mehet natív szálon, ezért ezek külön értékek, nem a lapozó `position`-je.)
+  const capTarget = liquid && titleW > 0 ? Math.min(titleW, width - 80 - CAPSULE_EXTRA) : 0;
+  const gapTarget = rights[page] ? 16 + CAPSULE_H + 8 : 16;
+  const capW = useRef(new Animated.Value(capTarget)).current;
+  const searchGap = useRef(new Animated.Value(gapTarget)).current;
+  const measured = useRef(false);
+  useLayoutEffect(() => {
+    if (!capTarget) return;
+    if (!measured.current) {
+      // Az első mérésnél nincs animáció, rögtön a helyére kerül.
+      measured.current = true;
+      capW.setValue(capTarget);
+      searchGap.setValue(gapTarget);
+      return;
+    }
+    const spring = { stiffness: 240, damping: 24, mass: 0.9, useNativeDriver: false };
+    moveTo(capW, { toValue: capTarget, ...spring }).start();
+    moveTo(searchGap, { toValue: gapTarget, ...spring }).start();
+  }, [capTarget, gapTarget, capW, searchGap]);
+
+  // A kereső beúszik és elhalványul; eltűnéskor addig marad a helyén, amíg ki nem fakult.
+  const wantSearch = (liquid && !showPill && titleW > 0 && HEADER_SEARCH[page]) || null;
+  const [shownSearch, setShownSearch] = useState(wantSearch);
+  const searchVis = useRef(new Animated.Value(0)).current;
+  useLayoutEffect(() => {
+    if (wantSearch) {
+      setShownSearch(wantSearch);
+      searchVis.setValue(0);
+      Animated.timing(searchVis, { toValue: 1, duration: 240, delay: 60, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+      return;
+    }
+    Animated.timing(searchVis, { toValue: 0, duration: 130, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(({ finished }) => {
+      if (finished) setShownSearch(null);
+    });
+  }, [wantSearch, searchVis]);
+  // Belekattintva a fejlécbeli kereső a teljes szélességre nyílik, a többi fejlécelem közben elhalványul.
+  const [searchOpen, setSearchOpen] = useState(false);
+  // A margók is ezt követik, ezért JS-meghajtású.
+  const openP = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(openP, { toValue: searchOpen ? 1 : 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  }, [searchOpen, openP]);
+  // Fülváltáskor (vagy ha a kereső eltűnik) összecsukódik és a billentyűzet is bezárul.
+  const prevSearch = useRef(wantSearch);
+  useEffect(() => {
+    if (prevSearch.current === wantSearch) return;
+    prevSearch.current = wantSearch;
+    if (searchOpen) {
+      Keyboard.dismiss();
+      setSearchOpen(false);
+    }
+  }, [wantSearch, searchOpen]);
+  const restOpacity = openP.interpolate({ inputRange: [0, 0.6], outputRange: [1, 0], extrapolate: 'clamp' });
+  const restTouch = searchOpen ? 'none' : 'auto';
+  // Zárt helyzetből (from) a képernyő széléhez tartó margó (16).
+  const expandTo = (from) => Animated.add(from, Animated.multiply(openP, Animated.subtract(16, from)));
+  // A hosszabb cím se vágódjon le, amíg a kapszula még nő.
+  const titleLayerW = Math.ceil(Math.max(0, ...Object.values(titleWidths))) + 2;
+
   const onWrapLayout = useCallback((e) => onMeasure && onMeasure(e.nativeEvent.layout.height), [onMeasure]);
 
   const dragY = useRef(new Animated.Value(0)).current;
@@ -188,10 +262,29 @@ export const Header = React.memo(function Header({
 
   return (
     <View style={styles.headerWrap} onLayout={onWrapLayout}>
-    <HeaderGlass />
-    <View style={styles.header}>
-      <View style={styles.avatarWrap}>
-      <Btn style={styles.avatar} onPress={onProfile} activeOpacity={0.8}>
+    {!liquid && <HeaderGlass />}
+    {liquid && (
+      // Láthatatlan mérés: a címek valódi szélessége a betűtípustól és a nyelvtől függ.
+      <View pointerEvents="none" style={styles.measure}>
+        {TABS.map((t) => (
+          <Text
+            key={`${t.key}-${tr(t.label)}`}
+            style={[styles.headerTitle, styles.titleSmall]}
+            onLayout={(e) => {
+              const label = tr(t.label);
+              const w = e.nativeEvent.layout.width;
+              setTitleWidths((cur) => (cur[label] === w ? cur : { ...cur, [label]: w }));
+            }}
+          >
+            {tr(t.label)}
+          </Text>
+        ))}
+      </View>
+    )}
+    <View style={[styles.header, liquid && styles.headerLiquid]}>
+      {liquid && titleW > 0 && <HeaderCapsule width={Animated.add(capW, CAPSULE_EXTRA)} opacity={restOpacity} />}
+      <Animated.View pointerEvents={restTouch} style={[styles.avatarWrap, liquid && styles.avatarSmall, { opacity: restOpacity }]}>
+      <Btn style={[styles.avatar, liquid && styles.avatarSmall]} onPress={onProfile} activeOpacity={0.8}>
         {user && user.avatar ? (
           <NetImage uri={user.avatar} size={42} style={styles.avatarImg} />
         ) : (
@@ -200,9 +293,10 @@ export const Header = React.memo(function Header({
       </Btn>
       {/* A pötty a gombon kívül van: M3-ban a gomb overflow:hidden-es, az levágta volna a felét. */}
       {(!!updateAvail || !!boardNew) && <View pointerEvents="none" style={styles.avatarDot} />}
-      </View>
+      </Animated.View>
 
-      <View style={[styles.headerTitleBox, showPill && { minWidth: 92 }]}>
+      <Animated.View style={{ height: 30, flex: liquid ? 0 : 1, opacity: restOpacity }}>
+      <Animated.View style={[styles.headerTitleBox, showPill && { minWidth: 92 }, liquid && { flex: 0, width: capW }]}>
         {TABS.map((t, i) => (
           <Animated.Text
             key={t.key}
@@ -210,7 +304,9 @@ export const Header = React.memo(function Header({
             numberOfLines={1}
             style={[
               styles.headerTitle,
+              liquid && styles.titleSmall,
               styles.headerLayer,
+              liquid && { right: undefined, width: titleLayerW },
               {
                 opacity: position.interpolate({
                   inputRange: range(i),
@@ -232,7 +328,12 @@ export const Header = React.memo(function Header({
             {tr(t.label)}
           </Animated.Text>
         ))}
-      </View>
+      </Animated.View>
+      </Animated.View>
+
+      {/* Helykitöltő: a jobb oldali gomb a sor végén marad. */}
+      {/* A kis frissítés-értesítést is ez tolja a sor jobb szélére. */}
+      {liquid && <View style={{ flex: 1 }} />}
 
       {showPill && (
         <View pointerEvents="none" style={[styles.updatePill, { opacity: 0 }]} onLayout={onPillLayout}>
@@ -240,7 +341,7 @@ export const Header = React.memo(function Header({
         </View>
       )}
 
-      <View style={[styles.headerRightSlot, showPill && { width: 0 }]}>
+      <Animated.View pointerEvents={restTouch} style={[styles.headerRightSlot, liquid && styles.roundBig, showPill && { width: 0, marginLeft: liquid ? -8 : -12 }, liquid && !rights[page] && styles.noRight, { opacity: restOpacity }]}>
         {rights.map((node, i) =>
           node ? (
             <Animated.View
@@ -248,6 +349,8 @@ export const Header = React.memo(function Header({
               pointerEvents={page === i ? 'auto' : 'none'}
               style={[
                 styles.headerLayer,
+                // A kimenő gomb akkor sem nyomódik össze, ha az új fülön nincs gomb.
+                liquid && { left: undefined, width: CAPSULE_H },
                 {
                   opacity: Animated.multiply(
                     position.interpolate({
@@ -273,7 +376,7 @@ export const Header = React.memo(function Header({
             </Animated.View>
           ) : null
         )}
-      </View>
+      </Animated.View>
 
       {showPill && !!pillLayout && (
         <Animated.View
@@ -346,15 +449,41 @@ export const Header = React.memo(function Header({
           </Animated.View>
         </Animated.View>
       )}
+      {liquid && !showPill && !!shownSearch && titleW > 0 && (
+        // Zárva a kapszula jobb szélétől a + gombig (ahol nincs gomb, a sor végéig), nyitva a teljes szélességben.
+        <Animated.View
+          pointerEvents={wantSearch ? 'box-none' : 'none'}
+          style={[
+            styles.search,
+            {
+              left: expandTo(Animated.add(capW, 82)),
+              right: expandTo(searchGap),
+              opacity: searchVis,
+              transform: [{ translateX: searchVis.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }],
+            },
+          ]}
+        >
+          <SearchDock key={shownSearch} kind={shownSearch} compact height={CAPSULE_H} onFocusChange={setSearchOpen} />
+        </Animated.View>
+      )}
     </View>
     {!!notice && <Text style={sharedStyles.errorBanner}>{tr(notice)}</Text>}
     </View>
   );
 });
 
-// Mélységeffektnél áttetsző sötét fejléc blur nélkül, egyébként tömör háttér.
+function HeaderCapsule({ width, opacity }) {
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity }]}>
+      <Animated.View style={[styles.capsule, { width }]}>
+        <GlassPill r={CAPSULE_H / 2} />
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+// Tömör fejléc: a görgetett tartalom nem látszik át rajta.
 function HeaderGlass() {
-  const on = useDepth('head');
   const wallpaper = !!useWallpaper().uri;
   // Háttérképnél a fejléc is a képet mutatja (tömören, hogy a görgetett tartalom ne üssön át).
   if (wallpaper) {
@@ -364,7 +493,7 @@ function HeaderGlass() {
       </View>
     );
   }
-  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: on ? C.glassSolid : C.bg }]} />;
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]} />;
 }
 
 const styles = themedStyles(() => ({
@@ -377,6 +506,15 @@ const styles = themedStyles(() => ({
     gap: 12,
     zIndex: 20,
   },
+  capsule: { position: 'absolute', left: 11, top: 12, height: CAPSULE_H },
+  roundBig: { width: CAPSULE_H, height: CAPSULE_H, borderRadius: CAPSULE_H / 2 },
+  search: { position: 'absolute', top: 12, height: CAPSULE_H, zIndex: 5 },
+  noRight: { width: 0, marginLeft: -8 },
+  // A kisebb alsó térköz miatt a fejléc alatti váltó és chipek közelebb kerülnek a kapszulához.
+  headerLiquid: { gap: 8, paddingBottom: 2 },
+  avatarSmall: { width: 36, height: 36, borderRadius: 18 },
+  titleSmall: { fontSize: 19, lineHeight: 30 },
+  measure: { position: 'absolute', width: 1000, opacity: 0, alignItems: 'flex-start' },
   avatarWrap: { width: 42, height: 42 },
   avatar: {
     width: 42,

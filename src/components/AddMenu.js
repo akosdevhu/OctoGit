@@ -65,7 +65,7 @@ export function AddMenu({ anchor, onClose, onPick, canPush }) {
 
   const menu = (
     <View style={[StyleSheet.absoluteFill, styles.layer]}>
-      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: p }]} pointerEvents="none" />
+      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, liquid && styles.scrimLiquid, { opacity: p }]} pointerEvents="none" />
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       <Animated.View style={[styles.addMenuWrap, { top, right: 14 }, enter]}>
         {caps.map((items, ci) => (
@@ -109,6 +109,8 @@ const styles = themedStyles(() => {
   return {
     layer: { zIndex: 50, elevation: 50 },
     scrim: { backgroundColor: 'rgba(0,0,0,0.38)' },
+    // Üvegnél csak enyhe sötétítés, hogy a nyitó gomb X-e világos maradjon.
+    scrimLiquid: { backgroundColor: 'rgba(0,0,0,0.1)' },
     addMenuWrap: { position: 'absolute', width: MENU_W, gap: 10 },
     addMenu: {
       // M3 menü: tonális felület, keret nélkül; klasszikus: finom keret és árnyék

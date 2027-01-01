@@ -82,3 +82,24 @@ try {
 } catch (e) {
   GlassLib = null;
 }
+
+// Böngészőmotor az összetett SVG-khez (szöveg, CSS). Telepítés: npx expo install react-native-webview
+let WebViewLib = null;
+
+try {
+  WebViewLib = require('react-native-webview');
+} catch (e) {
+  WebViewLib = null;
+}
+
+export const WebView = WebViewLib && WebViewLib.WebView ? WebViewLib.WebView : null;
+
+// Ikonok háttérszínének felismeréséhez (JPG, WebP stb. átalakítása PNG-vé).
+// Telepítés: npx expo install expo-image-manipulator
+export let ImageManipulator = null;
+
+try {
+  ImageManipulator = require('expo-image-manipulator');
+} catch (e) {
+  ImageManipulator = null;
+}

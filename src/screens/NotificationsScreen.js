@@ -1,14 +1,30 @@
 import React, { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
 import { NotifCard } from '../components/NotifCard';
 import { PullScroll } from '../components/PullScroll';
 import { StickyBar } from '../components/StickyBar';
 import { Chips } from '../components/ui/Chips';
+import { ListBackdrop } from '../components/glass/ListBackdrop';
+import { PANEL_GLASS } from '../components/glass/LiquidShine';
 import { EmptyText } from '../components/ui/EmptyText';
+import { T2 } from '../i18n/index';
+import { byDate } from '../services/notifications';
+import { C } from '../theme/colors';
+import { fmtDate } from '../utils/format';
 import { sharedStyles } from '../styles/shared';
 import { BOTTOM_EXTRA, HeaderInsetContext } from '../theme/insets';
 
 const keyOf = (n) => String(n.id);
+
+function dayLabel(iso) {
+  if (!iso) return '';
+  const day = new Date(iso).toDateString();
+  const now = new Date();
+  if (day === now.toDateString()) return T2('Ma', 'Today');
+  now.setDate(now.getDate() - 1);
+  if (day === now.toDateString()) return T2('Tegnap', 'Yesterday');
+  return fmtDate(iso);
+}
 
 export function NotificationsScreen({ notifs, onOpenNotif, onToggleDone, doneSet, onToggleImportant, importantSet, refreshing, onRefresh }) {
   const hdrInset = React.useContext(HeaderInsetContext);
@@ -36,9 +52,13 @@ export function NotificationsScreen({ notifs, onOpenNotif, onToggleDone, doneSet
     if (filter === 'important') return importantSet.has(String(n.id));
     return n.reason === filter;
   });
+  list.sort(byDate);
 
-  const renderItem = ({ item: n }) => (
+  const renderItem = ({ item: n, index }) => (
     <View style={sharedStyles.listPad}>
+      {dayLabel(n.updatedAt) !== (index > 0 ? dayLabel(list[index - 1].updatedAt) : '') && (
+        <Text style={{ color: C.muted, fontSize: 13, fontWeight: '700', marginTop: 8, marginBottom: 6 }}>{dayLabel(n.updatedAt)}</Text>
+      )}
       <NotifCard
         n={n}
         onPress={onOpenNotif}
@@ -57,6 +77,8 @@ export function NotificationsScreen({ notifs, onOpenNotif, onToggleDone, doneSet
 
   return (
     <View style={sharedStyles.flex}>
+      {/* A lista külön háttérforrás, hogy a fölötte lebegő szűrősáv üvege elmossa. */}
+      <ListBackdrop name="notifs-list">
       <PullScroll
         data={list}
         extraData={extra}
@@ -76,8 +98,9 @@ export function NotificationsScreen({ notifs, onOpenNotif, onToggleDone, doneSet
         refreshing={refreshing}
         onRefresh={onRefresh}
       />
+      </ListBackdrop>
       <StickyBar top={hdrInset} onHeight={setBarH}>
-        <Chips options={options} value={filter} onChange={setFilter} />
+        <Chips options={options} value={filter} onChange={setFilter} source={PANEL_GLASS ? 'notifs-list' : undefined} />
       </StickyBar>
     </View>
   );

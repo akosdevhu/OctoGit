@@ -1,3 +1,4 @@
+import { RepoIcon } from './RepoIcon';
 import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -52,11 +53,7 @@ export function PinPicker({ visible, repos, pinnedKeys, onToggle, onClose }) {
                     const on = pinnedKeys.includes(`${r.owner}/${r.name}`);
                     return (
                       <Btn key={r.id} style={styles.listRow} onPress={() => onToggle(r)} activeOpacity={0.8}>
-                        <Ionicons
-                          name={r.isPrivate ? 'lock-closed-outline' : 'book-outline'}
-                          size={18}
-                          color={ic(r.isPrivate ? 'lock-closed-outline' : 'book-outline')}
-                        />
+                        <RepoIcon owner={r.owner} name={r.name} isPrivate={r.isPrivate} size={18} imageSize={24} />
                         <View style={{ flex: 1 }}>
                           <Text style={sharedStyles.listRowTitle} numberOfLines={1}>{r.name}</Text>
                           <Text style={sharedStyles.listRowSub} numberOfLines={1}>{r.owner}</Text>

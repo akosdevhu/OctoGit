@@ -1,9 +1,8 @@
 import React from 'react';
-import { View, Text, StatusBar, Platform, Animated, KeyboardAvoidingView } from 'react-native';
-import { AppModal as Modal } from './glass/GlassLayer';
+import { View, Text, StatusBar, Platform, KeyboardAvoidingView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { PullScroll } from './PullScroll';
-import { useSheetDrag } from './SheetGrab';
+import { PageModal } from './PageModal';
 import { Btn } from './ui/Btn';
 import { AText } from '../i18n/hooks';
 import { T2, tr } from '../i18n/index';
@@ -15,59 +14,55 @@ import { themedStyles } from '../theme/theme';
 import { ListInput } from './editor/ListInput';
 import { Wallpaper } from './Wallpaper';
 import { GlassCard } from './glass/GlassCard';
+import { ListBackdrop } from './glass/ListBackdrop';
+import { GlassTop, glassTopHeight, liquidHead, useBackdropName } from './glass/GlassTop';
 
+// Mindig teljes oldalként nyílik (jobbról): nincs fogantyú, lehúzás és lekerekített sarok.
 export function SetShell({ visible = true, title, onClose, right, children, grow, onRefresh }) {
-  const drag = useSheetDrag(onClose, visible);
-  const custom = Platform.OS !== 'ios';
-  const content = (
-      <KeyboardAvoidingView
-        style={sharedStyles.setScreen}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <Wallpaper />
-        {custom && (
-          <View pointerEvents="box-none" style={[styles.grabberWrap, { top: (StatusBar.currentHeight || 24) - 9 }]}>
-            <View {...drag.grab.panHandlers} style={{ width: 140, height: 36, alignItems: 'center', justifyContent: 'center' }}>
-              <View style={styles.grabber} />
-            </View>
-          </View>
-        )}
-        <View
-          style={[sharedStyles.setTop, Platform.OS === 'android' && { paddingTop: (StatusBar.currentHeight || 24) + 8 }]}
-          {...(custom ? drag.pan.panHandlers : {})}
-        >
-          <View style={[sharedStyles.setTopBtn, { minWidth: 92 }]}>
-            <Btn style={sharedStyles.roundBtn} onPress={onClose}>
-              <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
-            </Btn>
-          </View>
-          <Text style={sharedStyles.setTopTitle} numberOfLines={1}>{title}</Text>
-          {right || <View style={[sharedStyles.setTopBtn, { minWidth: 92 }]} />}
-        </View>
-
+  const liquid = liquidHead();
+  const backdrop = useBackdropName();
+  const top = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 8 : 52;
+  const list = (
         <PullScroll
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           automaticallyAdjustKeyboardInsets
           onRefresh={onRefresh}
           chipInset={16}
+          topInset={liquid ? glassTopHeight(top) : 0}
           contentContainerStyle={grow ? { flexGrow: 1, paddingBottom: 48 } : { paddingBottom: 60 }}
         >
           {children}
         </PullScroll>
+  );
+  const content = (close) => (
+      <KeyboardAvoidingView style={sharedStyles.setScreen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <Wallpaper />
+        {liquid ? (
+          <>
+            <ListBackdrop name={backdrop}>{list}</ListBackdrop>
+            <GlassTop source={backdrop} top={top} title={title} onBack={close} right={right} />
+          </>
+        ) : (
+          <>
+            <View style={[sharedStyles.setTop, { paddingTop: top }]}>
+              <View style={[sharedStyles.setTopBtn, { minWidth: 92 }]}>
+                <Btn style={sharedStyles.roundBtn} onPress={close}>
+                  <Ionicons name="arrow-back" size={20} color={ic('arrow-back')} />
+                </Btn>
+              </View>
+              <Text style={sharedStyles.setTopTitle} numberOfLines={1}>{title}</Text>
+              {right || <View style={[sharedStyles.setTopBtn, { minWidth: 92 }]} />}
+            </View>
+            {list}
+          </>
+        )}
       </KeyboardAvoidingView>
   );
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : undefined}
-      transparent={custom}
-      onRequestClose={onClose}
-      statusBarTranslucent
-    >
-      {custom ? <Animated.View style={{ flex: 1, transform: [{ translateY: drag.y }] }}>{content}</Animated.View> : content}
-    </Modal>
+    <PageModal visible={visible} onClose={onClose}>
+      {content}
+    </PageModal>
   );
 }
 
@@ -121,6 +116,27 @@ export function SetGroup({ title, footer, children }) {
   );
 }
 
+// Egységes beállítás-sor: balra a felirat, jobbra egy azonos szélességű helyen a kapcsoló vagy gomb.
+export function SetControlRow({ label, extra, children }) {
+  return (
+    <View style={[sharedStyles.setRow, styles.ctrlRow]}>
+      <View style={styles.ctrlLabel}>
+        <Text style={[sharedStyles.setLabel, { width: undefined, flexShrink: 1, color: C.text }]}>{label}</Text>
+        {extra}
+      </View>
+      <View style={styles.ctrlSlot}>{children}</View>
+    </View>
+  );
+}
+
+export function SetButton({ title, onPress }) {
+  return (
+    <Btn style={[styles.ctrlBtn, { backgroundColor: C.btn }]} activeOpacity={0.7} onPress={onPress}>
+      <Text style={[styles.ctrlBtnText, { color: C.text }]} numberOfLines={1}>{title}</Text>
+    </Btn>
+  );
+}
+
 export function SetField({ label, value, onChangeText, placeholder, multiline, keyboardType, autoCapitalize, editable }) {
   return (
     <View style={[sharedStyles.setRow, multiline && { alignItems: 'flex-start' }]}>
@@ -143,8 +159,11 @@ export function SetField({ label, value, onChangeText, placeholder, multiline, k
 }
 
 const styles = themedStyles(() => ({
-  grabberWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 5 },
-  grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: C.grayHi },
+  ctrlRow: { minHeight: 60 },
+  ctrlLabel: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  ctrlSlot: { width: 104, alignItems: 'flex-end', justifyContent: 'center' },
+  ctrlBtn: { width: 104, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  ctrlBtnText: { fontSize: 13.5, fontWeight: '700' },
   sheetOverline: { color: C.muted, fontSize: 14, flex: 1, marginLeft: 8 },
   sheetBody: { color: C.soft, fontSize: 14, lineHeight: 20, marginTop: 8 },
 }));

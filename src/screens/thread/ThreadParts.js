@@ -1,9 +1,11 @@
-import { MdDockProvider, MdDockBar } from '../../components/editor/MdEditor';
+import { MorphIcon, OpenMenuContext } from '../../components/ui/MorphIcon';
+import { MdDockProvider, MdDockBar, useMdDockOn } from '../../components/editor/MdEditor';
+import { GlassTop, HeadBtn, glassTopHeight, liquidHead, useBackdropName } from '../../components/glass/GlassTop';
+import { ListBackdrop } from '../../components/glass/ListBackdrop';
 import React, { useState } from 'react';
-import { View, Text, ScrollView, Platform, Animated, KeyboardAvoidingView } from 'react-native';
-import { AppModal as Modal } from '../../components/glass/GlassLayer';
+import { View, Text, ScrollView, Platform, KeyboardAvoidingView, StatusBar } from 'react-native';
+import { SlideModal, withSlide } from '../../components/PageModal';
 import { Ionicons } from '@expo/vector-icons';
-import { useSheetDrag } from '../../components/SheetGrab';
 import { Btn } from '../../components/ui/Btn';
 import { MONO } from '../../config/constants';
 import { useTranslatedMd } from '../../i18n/hooks';
@@ -50,14 +52,64 @@ function TMd({ text, ctx }) {
   );
 }
 
-export function FormShell({ overline, title, onClose, children, headerRight }) {
-  const drag = useSheetDrag(onClose);
+// Liquid Glass: nincs fejlécsáv, az űrlap a lebegő üvegkapszula és gombok mögött görög el (mint a többi oldalon).
+function LiquidForm({ overline, title, onClose, children, headerRight }) {
+  const backdrop = useBackdropName();
+  const top = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) + 8 : 52;
+  const headH = glassTopHeight(top);
+  const dockOn = useMdDockOn();
+  const [dockH, setDockH] = useState(0);
   return (
-    <Modal animationType="slide" transparent onRequestClose={onClose} statusBarTranslucent>
-      <Animated.View style={{ flex: 1, transform: [{ translateY: drag.y }] }}>
+    <View style={sharedStyles.setScreen}>
+      <Wallpaper />
+      <ListBackdrop name={backdrop}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <BounceScroll
+            contentContainerStyle={[sharedStyles.repoBody, { paddingTop: headH + (dockOn ? dockH : 0) + 8 }]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {children}
+          </BounceScroll>
+        </KeyboardAvoidingView>
+      </ListBackdrop>
+      <GlassTop
+        source={backdrop}
+        top={top}
+        over={overline}
+        title={tr(title)}
+        onBack={onClose}
+        backIcon="close"
+        right={headerRight ? React.cloneElement(headerRight, { Button: HeadBtn }) : null}
+      />
+      {dockOn && (
+        <View
+          style={{ position: 'absolute', top: headH, left: 10, right: 10, zIndex: 4, paddingTop: 8 }}
+          onLayout={(e) => setDockH(e.nativeEvent.layout.height)}
+        >
+          <MdDockBar inset={8} source={backdrop} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+function FormShellBase(props) {
+  const { overline, title, onClose, children, headerRight } = props;
+  if (liquidHead()) {
+    return (
+      <SlideModal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+        <MdDockProvider>
+          <LiquidForm {...props} />
+        </MdDockProvider>
+      </SlideModal>
+    );
+  }
+  return (
+    <SlideModal animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={sharedStyles.repoWrap}>
         <Wallpaper />
-        <View style={sharedStyles.repoHead} {...drag.pan.panHandlers}>
+        <View style={sharedStyles.repoHead}>
           <Btn style={sharedStyles.roundBtn} onPress={onClose}>
             <Ionicons name="close" size={21} color={ic('close')} />
           </Btn>
@@ -76,8 +128,7 @@ export function FormShell({ overline, title, onClose, children, headerRight }) {
           </KeyboardAvoidingView>
         </MdDockProvider>
       </View>
-      </Animated.View>
-    </Modal>
+    </SlideModal>
   );
 }
 
@@ -148,6 +199,12 @@ export function CommentCard({ c, issueAuthor, ctx, token, reactBase, onMenu, hea
   const isAuthor = !!(issueAuthor && c.user && c.user.login === issueAuthor);
   const go = useGo();
   const openUser = go.user(c.user && c.user.login);
+  // A ⋯ gomb helye a képernyőn: az üvegmenü mellette nyílik.
+  const dots = React.useRef(null);
+  const menuOpen = React.useContext(OpenMenuContext) === c.id;
+  const showMenu = () => {
+    if (dots.current) dots.current.measureInWindow((x, y, w, h) => onMenu(c, { x, y, w, h }));
+  };
   return (
     <GlassCard as={View} style={[styles.thCard, tint && { borderColor: tint }]} onLayout={onLayout}>
       <View style={styles.thCardHead}>
@@ -175,9 +232,11 @@ export function CommentCard({ c, issueAuthor, ctx, token, reactBase, onMenu, hea
           </View>
         )}
         {!!onMenu && (
-          <Btn style={sharedStyles.miniBtn} onPress={() => onMenu(c)}>
-            <Ionicons name="ellipsis-horizontal" size={16} color={C.muted} />
-          </Btn>
+          <View ref={dots} collapsable={false}>
+            <Btn style={sharedStyles.miniBtn} onPress={showMenu}>
+              <MorphIcon name="ellipsis-horizontal" open={menuOpen} size={16} color={C.muted} />
+            </Btn>
+          </View>
         )}
       </View>
       {!!c.path && (
@@ -267,3 +326,5 @@ const styles = themedStyles(() => ({
   diffDel: { backgroundColor: '#3a1518', color: '#ffb3b8' },
   diffHunk: { backgroundColor: '#0f2236', color: '#79b8ff' },
 }));
+
+export const FormShell = withSlide(FormShellBase);

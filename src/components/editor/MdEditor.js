@@ -7,7 +7,10 @@ import { MiniMd } from '../../markdown/renderBlocks';
 import { sharedStyles } from '../../styles/shared';
 import { C, SQ } from '../../theme/colors';
 import { ic } from '../../theme/icons';
-import { themedStyles } from '../../theme/theme';
+import { partKit, themedStyles } from '../../theme/theme';
+import { LiquidFill, useLiveGlass } from '../glass/LiquidFill';
+import { GlassPill, PillSourceContext } from '../glass/GlassPill';
+import { LiquidShine, PANEL_GLASS } from '../glass/LiquidShine';
 import { ListInput } from './ListInput';
 
 export function useTextHistory(text, setText) {
@@ -72,24 +75,24 @@ export function useTextHistory(text, setText) {
   };
 }
 
-export function HistoryBtns({ h }) {
+export function HistoryBtns({ h, Button = Btn }) {
   if (!h) return null;
   return (
     <View style={{ flexDirection: 'row', gap: 8 }}>
-      <Btn
+      <Button
         style={[sharedStyles.roundBtn, !h.canUndo && { opacity: 0.35 }]}
         onPress={h.canUndo ? h.undo : undefined}
         accessibilityLabel={tr('Visszavonás')}
       >
         <Ionicons name="arrow-undo-outline" size={19} color={ic('arrow-undo-outline')} />
-      </Btn>
-      <Btn
+      </Button>
+      <Button
         style={[sharedStyles.roundBtn, !h.canRevert && { opacity: 0.35 }]}
         onPress={h.canRevert ? h.revertAll : undefined}
         accessibilityLabel={tr('Módosítások visszavonása')}
       >
         <Ionicons name="refresh-outline" size={19} color={ic('refresh-outline')} />
-      </Btn>
+      </Button>
     </View>
   );
 }
@@ -101,6 +104,9 @@ export function useMdEditor(initial) {
   const ref = useRef(null);
   const alive = useRef(true);
   const hist = useTextHistory(text, setText);
+  // A legfrissebb szöveg és kurzor: feltöltés után a beszúrás nem írhatja felül a közben gépelteket.
+  const live = useRef(null);
+  live.current = { text, sel };
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -118,13 +124,17 @@ export function useMdEditor(initial) {
   };
   // Szöveg beszúrása a kurzorhoz (pl. feltöltött kép vagy fájl hivatkozása).
   const insert = (snip) => {
-    const a = Math.min(sel.start, text.length);
-    const b = Math.min(sel.end, text.length);
-    const before = text.slice(0, a);
-    const after = text.slice(b);
+    const cur = live.current;
+    let a = Math.min(cur.sel.start, cur.text.length);
+    let b = Math.min(cur.sel.end, cur.text.length);
+    // Ha a kurzor még az elején áll (nem kattintottak a szövegbe), a hivatkozás a végére kerül.
+    if (!a && !b) a = b = cur.text.length;
+    const before = cur.text.slice(0, a);
+    const after = cur.text.slice(b);
     const ins = (before && !before.endsWith('\n') ? '\n' : '') + snip + (after && !after.startsWith('\n') ? '\n' : '');
     const pos = before.length + ins.length;
     hist.mark();
+    live.current = { text: before + ins + after, sel: { start: pos, end: pos } };
     setText(before + ins + after);
     setSel({ start: pos, end: pos });
     setForceSel({ start: pos, end: pos });
@@ -149,19 +159,22 @@ export function MdDockProvider({ children }) {
   );
 }
 
-export function MdDock({ onFmt, inset = 16 }) {
+export function MdDock({ onFmt, inset = 16, source }) {
   return (
     <View style={{ paddingHorizontal: inset, paddingBottom: 8 }}>
-      <MdToolbar onFmt={onFmt} />
+      <MdToolbar onFmt={onFmt} source={source} />
     </View>
   );
 }
 
-export function MdDockBar({ inset }) {
+// Látszik-e épp a rögzített eszköztár (a lebegő fejlécű oldal ennyivel tolja lejjebb a tartalmat).
+export const useMdDockOn = () => useContext(DockOn);
+
+export function MdDockBar({ inset, source }) {
   const api = useContext(DockApi);
   const on = useContext(DockOn);
   if (!api || !on) return null;
-  return <MdDock inset={inset} onFmt={(k) => api.fmt.current && api.fmt.current(k)} />;
+  return <MdDock inset={inset} source={source} onFmt={(k) => api.fmt.current && api.fmt.current(k)} />;
 }
 
 export function MdEditor({ ed, placeholder, minHeight, ctx, autoFocus }) {
@@ -403,30 +416,59 @@ const MD_TOOLS = [
   { k: 'task', icon: 'checkbox-outline' },
 ];
 
-export function MdToolbar({ onFmt }) {
-  return (
+// source: csak akkor add meg, ha a sáv a megnevezett háttérforráson KÍVÜL, a tartalom fölött lebeg.
+export function MdToolbar({ onFmt, source }) {
+  // Liquid Glassnál a gombok egy közös üvegkapszulában ülnek, és mindegyiknek van saját kis kapszulája is.
+  const liquid = partKit('btn') === 'liquidglass';
+  const live = useLiveGlass(liquid, false);
+  const bar = (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="always"
-      style={styles.mdToolbar}
-      contentContainerStyle={{ gap: 6, paddingRight: 6 }}
+      style={liquid ? styles.mdCapsuleScroll : styles.mdToolbar}
+      contentContainerStyle={liquid ? styles.mdCapsuleContent : { gap: 6, paddingRight: 6 }}
     >
       {MD_TOOLS.map((b) => (
-        <Btn key={b.k} style={styles.mdTool} onPress={() => onFmt(b.k)}>
+        <Btn key={b.k} noGlass={liquid} style={[styles.mdTool, liquid && styles.mdToolPill]} onPress={() => onFmt(b.k)}>
           {b.icon ? (
             <Ionicons name={b.icon} size={18} color={ic(b.icon)} />
           ) : (
             <Text style={[styles.mdToolText, b.st]}>{b.t}</Text>
           )}
+          {liquid && <LiquidShine r={TOOL_H / 2} />}
         </Btn>
       ))}
     </ScrollView>
   );
+  if (!liquid) return bar;
+  return (
+    <View style={[styles.mdCapsule, (source ? PANEL_GLASS : live) && styles.mdCapsuleLive, source && !PANEL_GLASS && styles.mdCapsuleSolid]}>
+      {/* Lebegve a fejlécgombok üvege (a mögé görgő tartalmat mossa el), egyébként a többi gombé. */}
+      {source ? (
+        <PillSourceContext.Provider value={source}>
+          <GlassPill r={CAPSULE_R} />
+        </PillSourceContext.Provider>
+      ) : (
+        <LiquidFill r={CAPSULE_R} live={live} />
+      )}
+      {bar}
+    </View>
+  );
 }
+
+const CAPSULE_R = 22;
+const TOOL_H = 36;
 
 const styles = themedStyles(() => ({
   mdToolbar: { marginTop: 8, flexGrow: 0 },
   mdTool: { minWidth: 38, height: 36, paddingHorizontal: 8, borderRadius: SQ, backgroundColor: C.gray, alignItems: 'center', justifyContent: 'center' },
   mdToolText: { color: C.text, fontSize: 15 },
+  mdCapsule: { marginTop: 8, height: 2 * CAPSULE_R, borderRadius: CAPSULE_R, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.07)' },
+  mdCapsuleLive: { backgroundColor: 'transparent' },
+  // Lebegve, elmosás nélkül (régebbi telefon): sötét, hogy a mögötte görgő szöveg ne zavarja a gombokat.
+  mdCapsuleSolid: { backgroundColor: 'rgba(44,44,46,0.92)' },
+  mdCapsuleScroll: { flexGrow: 0, zIndex: 2, elevation: 4 },
+  mdCapsuleContent: { gap: 5, padding: 4 },
+  mdToolPill: { minWidth: 40, backgroundColor: 'rgba(255,255,255,0.09)', borderWidth: 0, borderRadius: TOOL_H / 2 },
 }));

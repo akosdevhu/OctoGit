@@ -81,7 +81,8 @@ T2(
   };
 
   return (
-    <SetShell visible={visible} title={T2('Biztonsági mentés', 'Backup')} onClose={onClose} grow>
+    <SetShell
+      page visible={visible} title={T2('Biztonsági mentés', 'Backup')} onClose={onClose} grow>
       <View style={styles.head}>
         <View style={styles.icon}>
           <Ionicons name="shield-checkmark-outline" size={38} color="#000" />

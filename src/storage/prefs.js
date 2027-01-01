@@ -174,3 +174,22 @@ export function saveLookPref(v) {
   if (!LOOK_FILE) return;
   FS.writeAsStringAsync(LOOK_FILE, JSON.stringify({ theme: v.theme, custom: v.custom || null })).catch(() => {});
 }
+// A „Kész” listából kézzel visszaállított értesítések.
+const RESTORED_FILE = FS && FS.documentDirectory ? `${FS.documentDirectory}octogit_restored.json` : null;
+
+export async function loadRestored() {
+  if (!RESTORED_FILE) return [];
+  try {
+    const info = await FS.getInfoAsync(RESTORED_FILE);
+    if (!info.exists) return [];
+    const arr = JSON.parse(await FS.readAsStringAsync(RESTORED_FILE));
+    return Array.isArray(arr) ? arr.map(String) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export function saveRestored(ids) {
+  if (!RESTORED_FILE) return;
+  FS.writeAsStringAsync(RESTORED_FILE, JSON.stringify(ids)).catch(() => {});
+}

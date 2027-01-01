@@ -18,7 +18,7 @@ import { themedStyles } from '../theme/theme';
 import { useGo } from '../navigation/ghNav';
 import { GlassCard } from './glass/GlassCard';
 
-export function ActivityRow({ ev, onPress, onActor, token }) {
+export function ActivityRow({ ev, source, onPress, onActor, token }) {
   const [open, setOpen] = useState(false);
   const [imgBad, setImgBad] = useState(false);
   const slash = ev.repo.indexOf('/');
@@ -48,7 +48,7 @@ export function ActivityRow({ ev, onPress, onActor, token }) {
     setOpen((o) => !o);
   };
   const avatar = <GhAvatar uri={ev.avatar || avatarOf(ev.actor)} login={ev.actor} size={38} />;
-  const src = REL_SOURCE[ev.source] ? tr(REL_SOURCE[ev.source]) : '';
+  const src = REL_SOURCE[source] ? tr(REL_SOURCE[source]) : '';
   return (
     <GlassCard as={Btn} style={styles.actCard} onPress={() => onPress(ev)} activeOpacity={0.85}>
       {!!ev.demoArt && <DemoBanner owner={owner} name={name} />}

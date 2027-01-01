@@ -19,6 +19,7 @@ import { sharedStyles } from '../styles/shared';
 import { C } from '../theme/colors';const PULL_TRIGGER = 46;
 import { themedStyles } from '../theme/theme';
 import { BounceScroll } from './glass/BounceScroll';
+import { ScrollThumb } from './ScrollThumb';
 
 const PULL_TRIGGER_IOS = 70;
 
@@ -115,6 +116,9 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
   const scrollY = useRef(0);
   const lastY = useRef(0);
   const inner = useRef(null);
+  const bar = useRef(null);
+  // Saját görgetősáv ott, ahol eddig a rendszeré látszott.
+  const withBar = !rest.horizontal && rest.showsVerticalScrollIndicator !== false;
   const chipA = useRef(new Animated.Value(0)).current;
   const chipRef = useRef(false);
   const chipTimer = useRef(null);
@@ -201,6 +205,7 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
   const handleScroll = (e) => {
     const y = e.nativeEvent.contentOffset.y;
     scrollY.current = y;
+    if (bar.current) bar.current.update(e.nativeEvent);
     const dy = y - lastY.current;
     lastY.current = y;
     if (y > PULL_CHIP_FROM && dy < -4 && !spinRef.current) {
@@ -223,7 +228,7 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_, g) =>
-        !ios && !!hRef.current.onRefresh && !hRef.current.disabled && !spinRef.current && scrollY.current <= PULL_TOP_SLACK && g.dy > 8 && g.dy > Math.abs(g.dx) * 1.6,
+        !ios && !(bar.current && bar.current.dragging()) && !!hRef.current.onRefresh && !hRef.current.disabled && !spinRef.current && scrollY.current <= PULL_TOP_SLACK && g.dy > 8 && g.dy > Math.abs(g.dx) * 1.6,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (_, g) => {
         pan.base = g.dy;
@@ -259,11 +264,44 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
   const Scroller = rest.data ? FlatList : scrollAnim ? Animated.ScrollView : ScrollView;
   const ccs = [rest.contentContainerStyle, topInset ? { paddingTop: topInset } : null];
   const sInsets = topInset ? { top: topInset } : undefined;
+  // A sáv a fejléc alatt kezdődik és a lebegő alsó sáv fölött ér véget (a tartalom belső margói szerint).
+  const pad = StyleSheet.flatten(ccs) || {};
+  const thumb = withBar && (
+    <ScrollThumb
+      ref={bar}
+      top={Math.max(4, Math.min(220, pad.paddingTop || 0))}
+      bottom={Math.max(4, Math.min(130, pad.paddingBottom || 0))}
+      seek={(y) => {
+        const n = inner.current;
+        if (n && n.scrollToOffset) n.scrollToOffset({ offset: y, animated: false });
+        else if (n && n.scrollTo) n.scrollTo({ y, animated: false });
+      }}
+    />
+  );
   if (!onRefresh) {
-    return (
-      <BounceScroll as={Scroller} ref={ref} {...rest} contentContainerStyle={ccs} scrollIndicatorInsets={sInsets} onScroll={onScroll}>
+    const plain = (
+      <BounceScroll
+        as={Scroller}
+        ref={setRefs}
+        {...rest}
+        contentContainerStyle={ccs}
+        scrollIndicatorInsets={sInsets}
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={rest.scrollEventThrottle || 16}
+        onScroll={(e) => {
+          if (bar.current) bar.current.update(e.nativeEvent);
+          if (onScroll) onScroll(e);
+        }}
+      >
         {children}
       </BounceScroll>
+    );
+    if (!withBar) return plain;
+    return (
+      <View style={[sharedStyles.flex, style]}>
+        {plain}
+        {thumb}
+      </View>
     );
   }
   const sv = (
@@ -277,8 +315,9 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
       contentContainerStyle={ccs}
       scrollIndicatorInsets={sInsets}
       onScroll={animEvent || handleScroll}
+      showsVerticalScrollIndicator={false}
       // iOS-en a húzás-jelzőhöz 16 ms kell; Androidon csak a "Frissítés" gomb figyeli a görgetést, ott ritkább esemény elég.
-      scrollEventThrottle={rest.scrollEventThrottle || (ios || scrollAnim ? 16 : 48)}
+      scrollEventThrottle={rest.scrollEventThrottle || (ios || scrollAnim || withBar ? 16 : 48)}
       refreshControl={
         ios ? <RefreshControl refreshing={spin} onRefresh={() => triggerRef.current()} tintColor="transparent" colors={['transparent']} progressBackgroundColor="transparent" /> : undefined
       }
@@ -289,6 +328,7 @@ export const PullScroll = React.forwardRef(function PullScroll({ refreshing, onR
   return (
     <View style={[sharedStyles.flex, style, { overflow: 'hidden' }]} {...(ios ? {} : pan.panHandlers)}>
       {sv}
+      {thumb}
       <PullIndicator pull={pull} out={out} spin={spin} top={topInset} />
       <Animated.View
         pointerEvents={chipOn ? 'auto' : 'none'}
