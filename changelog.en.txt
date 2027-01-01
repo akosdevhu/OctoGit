@@ -1,5 +1,15 @@
-New Liquid Glass header and navbar
-User Guide: A manual to help you discover hidden features
-Fixed the display of badge icons in the README
-UI unified
-Animation fine-tuning
+## What's new
+- File and image uploads for issues and PRs
+- Refresh button on issues and PRs
+- Feedback and bug reports from Settings, with new issue templates
+- Repository icons: detected automatically from the source code (can be turned off or replaced with a custom one)
+
+## Appearance
+- Liquid Glass has replaced the Frosted Glass elements, including the filter buttons
+- With the glass effect turned off, elements get a black background
+- Redesigned theme maker: simpler interface, real preview
+- Redesigned scrollbar
+
+## Coming soon
+- OctoWeb
+- TOTP authenticator

@@ -1,5 +1,15 @@
-Új Liquid Glass fejléc, és navbar
-User Guide: Használati kézikönyv hogy a rejtett funkciókat is ismerd
-Badge ikonok megjeleítése a readme-ben javítva
-UI egységesítve
-Animációs finomhangolások
+## Újdonságok
+- Fájl- és képfeltöltés Issue-khoz és PR-ekhez
+- Oldalfrissítő gomb Issue-knál és PR-eknél
+- Visszajelzés és hibajelentés a Beállításokból, új issue sablonokkal
+- Repóikonok: automatikus felismerés a forráskódból (kikapcsolható vagy egyedire cserélhető)
+
+## Megjelenés
+- A Frosted Glass elemeket Liquid Glass váltotta fel, a szűrőgombokon is
+- Kikapcsolt üveghatásnál az elemek fekete hátteret kapnak
+- Megújult témakészítő: egyszerűbb felület, valós előnézet
+- Megújult görgetősáv
+
+## Hamarosan
+- OctoWeb
+- TOTP hitelesítő

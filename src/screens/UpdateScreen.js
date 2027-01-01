@@ -7,7 +7,9 @@ import { SetGroup, SetShell } from '../components/SettingsParts';
 import { GlassSheen } from '../components/glass/GlassSheen';
 import { Btn } from '../components/ui/Btn';
 import { CUR_LANG, T2, useLang } from '../i18n/index';
-import { changelogLines, updLabel } from '../services/updates';
+import { changelogText, updLabel } from '../services/updates';
+import { MiniMd } from '../markdown/renderBlocks';
+import { openExternal } from '../utils/links';
 import { sharedStyles } from '../styles/shared';
 import { C, SQ } from '../theme/colors';
 import { appVersion, OTA_ENABLED } from '../utils/appInfo';
@@ -15,12 +17,14 @@ import { fmtDate } from '../utils/format';
 import { themedStyles } from '../theme/theme';
 import { GlassCard } from '../components/glass/GlassCard';
 
+const MD_CTX = { onLink: (href) => openExternal(href) };
+
 export function UpdateScreen({ visible, onClose, update, checking, checkedAt, onCheck, onInstall, onOpenRelease }) {
   useLang();
   const [busy, setBusy] = useState(false);
   const cur = appVersion();
   const isOta = !!update && update.kind === 'ota';
-  const lines = isOta ? changelogLines(CUR_LANG === 'en' && update.changelogEn ? update.changelogEn : update.changelogHu) : [];
+  const notes = isOta ? changelogText(CUR_LANG === 'en' && update.changelogEn ? update.changelogEn : update.changelogHu) : '';
   const date = isOta ? fmtDate(update.createdAt) : '';
   const newLabel = updLabel(update);
 
@@ -118,13 +122,10 @@ export function UpdateScreen({ visible, onClose, update, checking, checkedAt, on
         <View style={sharedStyles.setGroupWrap}>
           <Text style={sharedStyles.setGroupTitle}>{T2('Változások', "What's new")}</Text>
           <GlassCard as={View} style={[sharedStyles.setGroup, { paddingHorizontal: 14, paddingVertical: 12 }]}>
-            {lines.length > 0 ? (
-              lines.map((l, i) => (
-                <View key={i} style={styles.updLine}>
-                  <View style={styles.updDot} />
-                  <Text style={styles.updLineText}>{l}</Text>
-                </View>
-              ))
+            {notes ? (
+              <View style={styles.updNotes}>
+                <MiniMd text={notes} ctx={MD_CTX} />
+              </View>
             ) : (
               <Text style={{ color: C.muted, fontSize: 14 }}>
                 {T2('Ehhez a frissítéshez nincs megadva változásnapló.', 'No changelog was provided for this update.')}
@@ -169,9 +170,7 @@ export function UpdateScreen({ visible, onClose, update, checking, checkedAt, on
 
 const styles = themedStyles(() => ({
   updScreenIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
-  updLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 4 },
-  updDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.green, marginTop: 8 },
-  updLineText: { flex: 1, color: C.text, fontSize: 15, lineHeight: 21 },
+  updNotes: { marginBottom: -12 }, // az utolsó bekezdés alsó margója ne hagyjon üres helyet
   updInstallBtn: { marginTop: 0, flexDirection: 'row', justifyContent: 'center' },
   updBlueBtn: { backgroundColor: '#0a84ff' },
   updUpToDate: { alignItems: 'center', marginTop: 28, marginBottom: 30, paddingHorizontal: 16 },

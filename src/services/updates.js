@@ -50,10 +50,12 @@ export function otaFromManifest(m) {
   };
 }
 
-export const changelogLines = (v) =>
-  (Array.isArray(v) ? v : String(v || '').split(/\r?\n/))
-    .map((x) => String(x).replace(/^\s*(?:[-*•]\s+)/, '').trim())
-    .filter(Boolean);
+// A változásnapló markdown: a sortörések megmaradnak, a bekezdéseket és listákat a megjelenítő rakja össze.
+export const changelogText = (v) =>
+  (Array.isArray(v) ? v.join('\n') : String(v || ''))
+    .replace(/\r/g, '')
+    .replace(/^(\s*)•\s+/gm, '$1- ')
+    .trim();
 
 export const updLabel = (u) => {
   if (!u) return '';
